@@ -44,6 +44,7 @@ let projectNameTextInput = null;
 let info = null;
 let okclicky = null;
 let infoBoxOpen = false;
+let saveDisabledTimer = null;
 
 const EMAILSHARE = 0;
 const AIRDROPSHARE = 1;
@@ -901,6 +902,15 @@ export default class UI {
                 ScratchJr.saveProject(evt, function () {
                     Alert.close();
                 });
+            });
+        } else {
+            // Teachers asked to see the save button even where projects can't
+            // be saved (such as Ready-to-Go slides), so they can show students
+            // where it is. Clicking it explains that nothing was saved.
+            UI.createTopBarClicky(div, "save", "manualsave", function () {
+                Alert.open(frame, gn("save"), "Saving is off here", "#F5A623");
+                clearTimeout(saveDisabledTimer);
+                saveDisabledTimer = setTimeout(Alert.close, 3000);
             });
         }
 

@@ -72065,6 +72065,7 @@ var projectNameTextInput = null;
 var info = null;
 var okclicky = null;
 var infoBoxOpen = false;
+var saveDisabledTimer = null;
 
 var EMAILSHARE = 0;
 var AIRDROPSHARE = 1;
@@ -72878,6 +72879,15 @@ var UI = function () {
                     _ScratchJr2.default.saveProject(evt, function () {
                         _Alert2.default.close();
                     });
+                });
+            } else {
+                // Teachers asked to see the save button even where projects can't
+                // be saved (such as Ready-to-Go slides), so they can show students
+                // where it is. Clicking it explains that nothing was saved.
+                UI.createTopBarClicky(div, "save", "manualsave", function () {
+                    _Alert2.default.open(_lib.frame, (0, _lib.gn)("save"), "Saving is off here", "#F5A623");
+                    clearTimeout(saveDisabledTimer);
+                    saveDisabledTimer = setTimeout(_Alert2.default.close, 3000);
                 });
             }
 
