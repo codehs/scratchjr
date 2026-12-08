@@ -72065,7 +72065,7 @@ var projectNameTextInput = null;
 var info = null;
 var okclicky = null;
 var infoBoxOpen = false;
-var saveDisabledTimer = null;
+var saveMessageTimer = null;
 
 var EMAILSHARE = 0;
 var AIRDROPSHARE = 1;
@@ -72880,18 +72880,39 @@ var UI = function () {
                         _Alert2.default.close();
                     });
                 });
+            } else if (window.canSaveCopy && window.saveScratchJrCopy) {
+                // Where the viewer can't save this program (such as a Ready-to-Go
+                // slide), the save button keeps a copy in their own projects, so
+                // teachers can show students how saving works.
+                UI.createTopBarClicky(div, "save", "manualsave", function (evt) {
+                    (0, _WebDB.onNextSave)(function (dbString, thumbnail) {
+                        window.saveScratchJrCopy(dbString, thumbnail).then(function () {
+                            UI.showSaveMessage("Saved to your projects", "#28A5DA");
+                        }, function () {
+                            UI.showSaveMessage("Couldn't save", "#ff0000");
+                        });
+                    });
+                    // saveDB makes sure the copy saves even when nothing changed.
+                    _ScratchJr2.default.saveProject(evt, _WebDB.saveDB);
+                });
             } else {
                 // Teachers asked to see the save button even where projects can't
-                // be saved (such as Ready-to-Go slides), so they can show students
-                // where it is. Clicking it explains that nothing was saved.
+                // be saved, so they can show students where it is.
                 UI.createTopBarClicky(div, "save", "manualsave", function () {
-                    _Alert2.default.open(_lib.frame, (0, _lib.gn)("save"), "Saving is off here", "#F5A623");
-                    clearTimeout(saveDisabledTimer);
-                    saveDisabledTimer = setTimeout(_Alert2.default.close, 3000);
+                    UI.showSaveMessage("Saving is off here", "#F5A623");
                 });
             }
 
             UI.setShowGrid(false);
+        }
+    }, {
+        key: "showSaveMessage",
+        value: function showSaveMessage(label, color) {
+            _Alert2.default.open(_lib.frame, (0, _lib.gn)("save"), label, color);
+            // Let taps reach the save button under the balloon.
+            _Alert2.default.balloon.style.pointerEvents = "none";
+            clearTimeout(saveMessageTimer);
+            saveMessageTimer = setTimeout(_Alert2.default.close, 3000);
         }
     }, {
         key: "resetAllSprites",
@@ -88781,6 +88802,7 @@ var readProjectFile = exports.readProjectFile = function () {
     };
 }();
 
+exports.onNextSave = onNextSave;
 exports.saveDB = saveDB;
 exports.getDBString = getDBString;
 
@@ -88909,6 +88931,13 @@ function runMigrations() {
 });
 
 var saveTimeout = null;
+var afterNextSave = null;
+
+// Calls fcn(dbString, thumbnail) the next time saveDB writes the database out.
+function onNextSave(fcn) {
+    afterNextSave = fcn;
+}
+
 function saveDB() {
     if (db === null) return null;
 
@@ -88921,6 +88950,12 @@ function saveDB() {
 
         var binaryData = db.export();
         var stringData = binaryDataToUTF16String(binaryData);
+        if (afterNextSave) {
+            var fcn = afterNextSave;
+            afterNextSave = null;
+            fcn(UTF16StringToUTF8String(stringData), latestThumbnail);
+        }
+
         var dbHash = hashString(stringData);
         // early return if no changes were made to the db string
         if (dbHash === localStorage.getItem(baseKey)) {
