@@ -339,23 +339,32 @@ export default class Record {
     }
 
     static registerProjectSound() {
+        // Tapping the check again while the sound downloads starts a second save of the
+        // same sound. Whichever finishes first tears down the recorder and clears
+        // Record.soundname, so read the name now and let the later save do nothing.
+        // Pushing Record.soundname at that point saved a null sound, and ScratchJr
+        // can't load a project with one ("project data corrupted").
+        var soundname = Record.soundname;
         function whenDone(snd) {
+            if (Record.soundname !== soundname) {
+                return;
+            }
             if (snd != "error") {
                 var spr = ScratchJr.getSprite();
                 var page = spr.div.parentNode.owner;
-                spr.sounds.push(Record.soundname);
+                spr.sounds.push(soundname);
                 Undo.record({
                     action: "recordsound",
                     who: spr.id,
                     where: page.id,
-                    sound: Record.soundname,
+                    sound: soundname,
                 });
                 ScratchJr.storyStart("Record.registerProjectSound");
             }
             Record.tearDownRecorder();
             Palette.selectCategory(3);
         }
-        ScratchAudio.loadFromLocal('https://codehs.com/uploads/', Record.soundname, whenDone);
+        ScratchAudio.loadFromLocal('https://codehs.com/uploads/', soundname, whenDone);
     }
 
     // Called on error - remove everything and hide the recorder
