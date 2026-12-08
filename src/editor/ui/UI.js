@@ -38,12 +38,13 @@ import {
     setProps,
     mTime,
 } from "../../utils/lib";
-import { saveDB } from "../../tablet/WebDB";
+import { onNextSave, saveDB } from "../../tablet/WebDB";
 
 let projectNameTextInput = null;
 let info = null;
 let okclicky = null;
 let infoBoxOpen = false;
+let saveMessageTimer = null;
 
 const EMAILSHARE = 0;
 const AIRDROPSHARE = 1;
@@ -902,9 +903,41 @@ export default class UI {
                     Alert.close();
                 });
             });
+        } else if (window.canSaveCopy && window.saveScratchJrCopy) {
+            // Where the viewer can't save this program (such as a Ready-to-Go
+            // slide), the save button keeps a copy in their own projects, so
+            // teachers can show students how saving works.
+            UI.createTopBarClicky(div, "save", "manualsave", function (evt) {
+                onNextSave(function (dbString, thumbnail) {
+                    window.saveScratchJrCopy(dbString, thumbnail).then(
+                        function () {
+                            UI.showSaveMessage("Saved to your projects", "#28A5DA");
+                        },
+                        function () {
+                            UI.showSaveMessage("Couldn't save", "#ff0000");
+                        }
+                    );
+                });
+                // saveDB makes sure the copy saves even when nothing changed.
+                ScratchJr.saveProject(evt, saveDB);
+            });
+        } else {
+            // Teachers asked to see the save button even where projects can't
+            // be saved, so they can show students where it is.
+            UI.createTopBarClicky(div, "save", "manualsave", function () {
+                UI.showSaveMessage("Saving is off here", "#F5A623");
+            });
         }
 
         UI.setShowGrid(false);
+    }
+
+    static showSaveMessage(label, color) {
+        Alert.open(frame, gn("save"), label, color);
+        // Let taps reach the save button under the balloon.
+        Alert.balloon.style.pointerEvents = "none";
+        clearTimeout(saveMessageTimer);
+        saveMessageTimer = setTimeout(Alert.close, 3000);
     }
 
     static resetAllSprites(e) {

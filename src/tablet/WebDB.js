@@ -220,6 +220,13 @@ window.addEventListener("beforeunload", function () {
 });
 
 let saveTimeout = null;
+let afterNextSave = null;
+
+// Calls fcn(dbString, thumbnail) the next time saveDB writes the database out.
+export function onNextSave(fcn) {
+    afterNextSave = fcn;
+}
+
 export function saveDB() {
     if (db === null) return null;
 
@@ -232,6 +239,12 @@ export function saveDB() {
 
         const binaryData = db.export();
         const stringData = binaryDataToUTF16String(binaryData);
+        if (afterNextSave) {
+            const fcn = afterNextSave;
+            afterNextSave = null;
+            fcn(UTF16StringToUTF8String(stringData), latestThumbnail);
+        }
+
         const dbHash = hashString(stringData);
         // early return if no changes were made to the db string
         if (dbHash === localStorage.getItem(baseKey)) {
