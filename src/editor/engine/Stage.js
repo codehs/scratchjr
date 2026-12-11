@@ -326,6 +326,11 @@ export default class Stage {
         if (ScratchJr.onHold) {
             return;
         }
+        // Another finger is dragging a block; touching a sprite now would
+        // cancel that drag and strand the block.
+        if (Events.dragActive && e.touches && e.touches.length > 1) {
+            return;
+        }
         e.preventDefault();
         ScratchJr.blur();
         if (!this.currentPage) {
@@ -456,6 +461,9 @@ export default class Stage {
         });
         window.setEventHandler("touchend", function (evt) {
             console.log("touchend stage");
+            me.mouseUp(evt);
+        });
+        window.setEventHandler("touchcancel", function (evt) {
             me.mouseUp(evt);
         });
         window.onmousemove = function (evt) {

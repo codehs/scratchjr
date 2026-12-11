@@ -15,6 +15,7 @@ let fcnstart = undefined;
 let fcnend = undefined;
 let updatefcn = undefined;
 let fcnclick = undefined;
+let dragActive = false;
 let scaleStartsAt = 1;
 let delta = 10;
 let pinchcenter = {
@@ -32,6 +33,11 @@ export default class Events {
 
     static set dragged (newDragged) {
         dragged = newDragged;
+    }
+
+    // True from the press that starts a drag until its release or cancel.
+    static get dragActive () {
+        return dragActive;
     }
 
     static get dragthumbnail () {
@@ -105,6 +111,13 @@ export default class Events {
         frameDiv.appendChild(dragDiv);
     }
     static startDrag (e, c, atstart, atend, atdrag, atclick, athold) {
+        // A second finger (or a resting palm) landing while another finger is
+        // dragging would overwrite the drag in progress and strand its block in
+        // the drag layer, frozen and missing from the saved project.
+        if (dragActive && e.touches && e.touches.length > 1) {
+            return;
+        }
+        dragActive = true;
         dragged = false;
         var pt = Events.getTargetPoint(e);
         dragmousex = pt.x;
@@ -123,12 +136,15 @@ export default class Events {
             window.setEventHandler('touchleave', function (evt) {
                 Events.mouseUp(evt);
             });
-            window.setEventHandler('touchcancel', function (evt) {
-                Events.mouseUp(evt);
-            });
         } else {
             delta = 7;
         }
+        // isTablet is always false, so this can't sit in the block above. The
+        // browser cancels a touch on edge swipes, palm rejection, and similar
+        // gestures; without this the drag never ends.
+        window.setEventHandler('touchcancel', function (evt) {
+            Events.mouseUp(evt);
+        });
         window.setEventHandler('touchmove', function (evt) {
             console.log('touchmove events');
             Events.mouseMove(evt);
@@ -218,8 +234,10 @@ export default class Events {
     }
 
     static clearEvents () {
+        dragActive = false;
         window.setEventHandler('touchmove', undefined);
         window.setEventHandler('touchend', undefined);
+        window.setEventHandler('touchcancel', undefined);
         window.onmousemove = function (e) {
             e.preventDefault();
         };
