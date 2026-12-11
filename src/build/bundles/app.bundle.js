@@ -65737,6 +65737,11 @@ var Stage = function () {
             if (_ScratchJr2.default.onHold) {
                 return;
             }
+            // Another finger is dragging a block; touching a sprite now would
+            // cancel that drag and strand the block.
+            if (_Events2.default.dragActive && e.touches && e.touches.length > 1) {
+                return;
+            }
             e.preventDefault();
             _ScratchJr2.default.blur();
             if (!this.currentPage) {
@@ -65864,6 +65869,9 @@ var Stage = function () {
             });
             window.setEventHandler("touchend", function (evt) {
                 console.log("touchend stage");
+                me.mouseUp(evt);
+            });
+            window.setEventHandler("touchcancel", function (evt) {
                 me.mouseUp(evt);
             });
             window.onmousemove = function (evt) {
@@ -90454,6 +90462,7 @@ var fcnstart = undefined;
 var fcnend = undefined;
 var updatefcn = undefined;
 var fcnclick = undefined;
+var dragActive = false;
 var scaleStartsAt = 1;
 var delta = 10;
 var pinchcenter = {
@@ -90489,6 +90498,13 @@ var Events = function () {
     }, {
         key: 'startDrag',
         value: function startDrag(e, c, atstart, atend, atdrag, atclick, athold) {
+            // A second finger (or a resting palm) landing while another finger is
+            // dragging would overwrite the drag in progress and strand its block in
+            // the drag layer, frozen and missing from the saved project.
+            if (dragActive && e.touches && e.touches.length > 1) {
+                return;
+            }
+            dragActive = true;
             dragged = false;
             var pt = Events.getTargetPoint(e);
             dragmousex = pt.x;
@@ -90508,12 +90524,15 @@ var Events = function () {
                 window.setEventHandler('touchleave', function (evt) {
                     Events.mouseUp(evt);
                 });
-                window.setEventHandler('touchcancel', function (evt) {
-                    Events.mouseUp(evt);
-                });
             } else {
                 delta = 7;
             }
+            // isTablet is always false, so this can't sit in the block above. The
+            // browser cancels a touch on edge swipes, palm rejection, and similar
+            // gestures; without this the drag never ends.
+            window.setEventHandler('touchcancel', function (evt) {
+                Events.mouseUp(evt);
+            });
             window.setEventHandler('touchmove', function (evt) {
                 console.log('touchmove events');
                 Events.mouseMove(evt);
@@ -90610,8 +90629,10 @@ var Events = function () {
     }, {
         key: 'clearEvents',
         value: function clearEvents() {
+            dragActive = false;
             window.setEventHandler('touchmove', undefined);
             window.setEventHandler('touchend', undefined);
+            window.setEventHandler('touchcancel', undefined);
             window.onmousemove = function (e) {
                 e.preventDefault();
             };
@@ -90720,6 +90741,14 @@ var Events = function () {
         },
         set: function set(newDragged) {
             dragged = newDragged;
+        }
+
+        // True from the press that starts a drag until its release or cancel.
+
+    }, {
+        key: 'dragActive',
+        get: function get() {
+            return dragActive;
         }
     }, {
         key: 'dragthumbnail',
