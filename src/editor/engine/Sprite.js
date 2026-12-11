@@ -74,6 +74,11 @@ export default class Sprite {
         if (Localization.isSampleLocalizedKey(this.name) && ScratchJr.isSampleOrStarter()) {
             this.name = Localization.localize('SAMPLE_TEXT_' + this.name);
         }
+        // Projects saved before Record.registerProjectSound kept its sound name can hold null
+        // sounds, which threw here and stopped the project from loading. Drop them.
+        this.sounds = this.sounds.filter(function (sound) {
+            return typeof sound === 'string';
+        });
         for (var i = 0; i < this.sounds.length; i++) {
             var sound = this.sounds[i];
             if (sound.indexOf('/') > -1) {
