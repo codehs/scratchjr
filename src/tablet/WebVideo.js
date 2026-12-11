@@ -1,3 +1,10 @@
+import {
+    mediaBlockedMessage,
+    newMediaBlockedNotice,
+} from "./MediaBlocked";
+
+const debugLog = console.log;
+
 // Most of this is taken from the ScratchJr Desktop port
 // https://github.com/jfo8000/ScratchJr-Desktop/blob/919482d724904a560d6c77dab06240341584c502/src/electronClient.js#L728
 
@@ -198,6 +205,30 @@ export class WebVideo {
 
             this.videoCaptureElement = new VideoCapture(this.videoElement);
             this.videoCaptureElement.isRecordingPermitted = true;
+            this.videoCaptureElement.errorHandler = (err) => {
+                if (!this.cameraPickerDiv) {
+                    return;
+                }
+                // Centered on the shape being filled, wide enough to read.
+                const w = Math.max(this.shapeData.width, 280);
+                const notice = newMediaBlockedNotice(
+                    this.cameraPickerDiv,
+                    "camera",
+                    mediaBlockedMessage(err, "camera"),
+                    80
+                );
+                this.layoutDiv(
+                    notice,
+                    this.shapeData.x + (this.shapeData.width - w) / 2,
+                    this.shapeData.y,
+                    w
+                );
+                // The camera icon is white, so use the toolbar blue behind it.
+                notice.style.background = "#4682B5";
+                notice.style.color = "#FFF";
+                notice.style.borderRadius = "8px";
+                notice.style.padding = "8px 0";
+            };
             this.videoCaptureElement.startRecord({
                 video: {
                     width: this.shapeData.width,

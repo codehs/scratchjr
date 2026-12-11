@@ -3,6 +3,10 @@ import Palette from "./Palette";
 import Undo from "./Undo";
 import OS from "../../tablet/OS";
 import ScratchAudio from "../../utils/ScratchAudio";
+import {
+    mediaBlockedMessage,
+    newMediaBlockedNotice,
+} from "../../tablet/MediaBlocked";
 import { frame, gn, newHTML, isAndroid, setProps } from "../../utils/lib";
 
 let interval = null;
@@ -72,6 +76,44 @@ export default class Record {
         ScratchJr.stopStrips();
         dialogOpen = true;
         ScratchJr.onBackButtonCallback.push(Record.saveSoundandClose);
+        Record.showBlocked(null);
+        Record.setButtonsEnabled(false);
+        // Ask for the microphone from this tap, every time the dialog opens,
+        // until the browser grants it.
+        OS.openmicrophone().then(
+            () => {
+                if (dialogOpen) {
+                    Record.setButtonsEnabled(true);
+                } else {
+                    OS.recorddisappear("NO"); // closed while the prompt was up
+                }
+            },
+            (err) => {
+                console.log("Audio recording error!", err);
+                if (dialogOpen) {
+                    Record.showBlocked(mediaBlockedMessage(err, "microphone"));
+                }
+            }
+        );
+    }
+
+    // Replace the sound controls with a crossed-out microphone and a line for the
+    // teacher, or restore them when message is null.
+    static showBlocked(message) {
+        var old = gn("recorddialog").querySelector(".mediablocked");
+        if (old) {
+            old.parentNode.removeChild(old);
+        }
+        gn("soundbox").style.display = message ? "none" : "";
+        if (message) {
+            var notice = newMediaBlockedNotice(
+                gn("recorddialog"),
+                "microphone",
+                message,
+                Math.round(gn("recorddialog").offsetWidth * 0.24)
+            );
+            notice.style.paddingTop = "2%";
+        }
     }
 
     static disappear() {

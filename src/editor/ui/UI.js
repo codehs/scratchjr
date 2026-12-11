@@ -1118,7 +1118,11 @@ export default class UI {
         // which causes the text input to close unexpectedly
         var eatEvent = function (e) {
             e.stopPropagation();
-            e.preventDefault();
+            // Let taps on the field itself through: cancelling them stops a touch screen
+            // from placing the caret or reopening the on-screen keyboard.
+            if (e.target != document.forms.activetextbox.typing) {
+                e.preventDefault();
+            }
         };
         window.setEventHandler("touchstart", eatEvent, tf);
         tf.onmousedown = eatEvent;
