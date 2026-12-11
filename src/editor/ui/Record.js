@@ -339,23 +339,31 @@ export default class Record {
     }
 
     static registerProjectSound() {
+        // The sound loads asynchronously while the recorder stays open. A second tap on OK or a
+        // cancel can tear the recorder down first, which sets Record.soundname to null, so keep
+        // this sound's name and skip it once the recorder has moved on. Pushing that null into
+        // spr.sounds made the project fail to load ("project data corrupted").
+        var soundname = Record.soundname;
         function whenDone(snd) {
+            if (Record.soundname !== soundname) {
+                return;
+            }
             if (snd != "error") {
                 var spr = ScratchJr.getSprite();
                 var page = spr.div.parentNode.owner;
-                spr.sounds.push(Record.soundname);
+                spr.sounds.push(soundname);
                 Undo.record({
                     action: "recordsound",
                     who: spr.id,
                     where: page.id,
-                    sound: Record.soundname,
+                    sound: soundname,
                 });
                 ScratchJr.storyStart("Record.registerProjectSound");
             }
             Record.tearDownRecorder();
             Palette.selectCategory(3);
         }
-        ScratchAudio.loadFromLocal('https://codehs.com/uploads/', Record.soundname, whenDone);
+        ScratchAudio.loadFromLocal('https://codehs.com/uploads/', soundname, whenDone);
     }
 
     // Called on error - remove everything and hide the recorder

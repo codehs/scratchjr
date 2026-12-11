@@ -64129,6 +64129,11 @@ var Sprite = function () {
             if (_Localization2.default.isSampleLocalizedKey(this.name) && _ScratchJr2.default.isSampleOrStarter()) {
                 this.name = _Localization2.default.localize('SAMPLE_TEXT_' + this.name);
             }
+            // Projects saved before Record.registerProjectSound kept its sound name can hold null
+            // sounds, which threw here and stopped the project from loading. Drop them.
+            this.sounds = this.sounds.filter(function (sound) {
+                return typeof sound === 'string';
+            });
             for (var i = 0; i < this.sounds.length; i++) {
                 var sound = this.sounds[i];
                 if (sound.indexOf('/') > -1) {
@@ -69369,23 +69374,31 @@ var Record = function () {
     }, {
         key: "registerProjectSound",
         value: function registerProjectSound() {
+            // The sound loads asynchronously while the recorder stays open. A second tap on OK or a
+            // cancel can tear the recorder down first, which sets Record.soundname to null, so keep
+            // this sound's name and skip it once the recorder has moved on. Pushing that null into
+            // spr.sounds made the project fail to load ("project data corrupted").
+            var soundname = Record.soundname;
             function whenDone(snd) {
+                if (Record.soundname !== soundname) {
+                    return;
+                }
                 if (snd != "error") {
                     var spr = _ScratchJr2.default.getSprite();
                     var page = spr.div.parentNode.owner;
-                    spr.sounds.push(Record.soundname);
+                    spr.sounds.push(soundname);
                     _Undo2.default.record({
                         action: "recordsound",
                         who: spr.id,
                         where: page.id,
-                        sound: Record.soundname
+                        sound: soundname
                     });
                     _ScratchJr2.default.storyStart("Record.registerProjectSound");
                 }
                 Record.tearDownRecorder();
                 _Palette2.default.selectCategory(3);
             }
-            _ScratchAudio2.default.loadFromLocal('https://codehs.com/uploads/', Record.soundname, whenDone);
+            _ScratchAudio2.default.loadFromLocal('https://codehs.com/uploads/', soundname, whenDone);
         }
 
         // Called on error - remove everything and hide the recorder
