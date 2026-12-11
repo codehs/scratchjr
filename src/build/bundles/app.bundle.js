@@ -65056,8 +65056,10 @@ var Sprite = function () {
             ti.onkeypress = function (evt) {
                 me.handleWrite(evt);
             };
-            ti.onkeyup = function (evt) {
-                me.handleKeyUp(evt);
+            // input, not keyup: on-screen keyboards often insert text (suggestions,
+            // dictation, IME commits) without sending key events.
+            ti.oninput = function (evt) {
+                me.handleInput(evt);
             };
             ti.onsubmit = function () {
                 me.unfocusText();
@@ -65105,8 +65107,8 @@ var Sprite = function () {
             }
         }
     }, {
-        key: 'handleKeyUp',
-        value: function handleKeyUp(e) {
+        key: 'handleInput',
+        value: function handleInput(e) {
             var ti = e.target;
             if (!ti.parentNode.textsprite) {
                 return;
@@ -65119,6 +65121,7 @@ var Sprite = function () {
             var ti = document.forms.activetextbox.typing;
             ti.onblur = undefined;
             ti.onkeypress = undefined;
+            ti.oninput = undefined;
             ti.onsubmit = undefined;
         }
     }, {
@@ -68995,6 +68998,8 @@ var _ScratchAudio = __webpack_require__(/*! ../../utils/ScratchAudio */ "./src/u
 
 var _ScratchAudio2 = _interopRequireDefault(_ScratchAudio);
 
+var _MediaBlocked = __webpack_require__(/*! ../../tablet/MediaBlocked */ "./src/tablet/MediaBlocked.js");
+
 var _lib = __webpack_require__(/*! ../../utils/lib */ "./src/utils/lib.js");
 
 function _interopRequireDefault(obj) { return obj && obj.__esModule ? obj : { default: obj }; }
@@ -69063,6 +69068,39 @@ var Record = function () {
             _ScratchJr2.default.stopStrips();
             dialogOpen = true;
             _ScratchJr2.default.onBackButtonCallback.push(Record.saveSoundandClose);
+            Record.showBlocked(null);
+            Record.setButtonsEnabled(false);
+            // Ask for the microphone from this tap, every time the dialog opens,
+            // until the browser grants it.
+            _OS2.default.openmicrophone().then(function () {
+                if (dialogOpen) {
+                    Record.setButtonsEnabled(true);
+                } else {
+                    _OS2.default.recorddisappear("NO"); // closed while the prompt was up
+                }
+            }, function (err) {
+                console.log("Audio recording error!", err);
+                if (dialogOpen) {
+                    Record.showBlocked((0, _MediaBlocked.mediaBlockedMessage)(err, "microphone"));
+                }
+            });
+        }
+
+        // Replace the sound controls with a crossed-out microphone and a line for the
+        // teacher, or restore them when message is null.
+
+    }, {
+        key: "showBlocked",
+        value: function showBlocked(message) {
+            var old = (0, _lib.gn)("recorddialog").querySelector(".mediablocked");
+            if (old) {
+                old.parentNode.removeChild(old);
+            }
+            (0, _lib.gn)("soundbox").style.display = message ? "none" : "";
+            if (message) {
+                var notice = (0, _MediaBlocked.newMediaBlockedNotice)((0, _lib.gn)("recorddialog"), "microphone", message, Math.round((0, _lib.gn)("recorddialog").offsetWidth * 0.24));
+                notice.style.paddingTop = "2%";
+            }
         }
     }, {
         key: "disappear",
@@ -73110,7 +73148,11 @@ var UI = function () {
             // which causes the text input to close unexpectedly
             var eatEvent = function eatEvent(e) {
                 e.stopPropagation();
-                e.preventDefault();
+                // Let taps on the field itself through: cancelling them stops a touch screen
+                // from placing the caret or reopening the on-screen keyboard.
+                if (e.target != document.forms.activetextbox.typing) {
+                    e.preventDefault();
+                }
             };
             window.setEventHandler("touchstart", eatEvent, tf);
             tf.onmousedown = eatEvent;
@@ -74178,42 +74220,16 @@ var _Web = __webpack_require__(/*! ../tablet/Web */ "./src/tablet/Web.js");
 
 function _interopRequireDefault(obj) { return obj && obj.__esModule ? obj : { default: obj }; }
 
-function _asyncToGenerator(fn) { return function () { var gen = fn.apply(this, arguments); return new Promise(function (resolve, reject) { function step(key, arg) { try { var info = gen[key](arg); var value = info.value; } catch (error) { reject(error); return; } if (info.done) { resolve(value); } else { return Promise.resolve(value).then(function (value) { step("next", value); }, function (err) { step("throw", err); }); } } return step("next"); }); }; }
-
 function editorMain() {
-    var doNext = function () {
-        var _ref = _asyncToGenerator( /*#__PURE__*/regeneratorRuntime.mark(function _callee(str) {
-            var list;
-            return regeneratorRuntime.wrap(function _callee$(_context) {
-                while (1) {
-                    switch (_context.prev = _context.next) {
-                        case 0:
-                            list = str.split(",");
-
-                            _OS2.default.path = list[1] == "0" ? list[0] + "/" : undefined;
-                            _context.next = 4;
-                            return (0, _Web.setupMediaRecording)();
-
-                        case 4:
-                            _Record2.default.available = (0, _Web.audioRecorderAvailable)();
-                            _Camera2.default.available = (0, _Web.videoRecorderAvailable)();
-                            _ScratchJr2.default.appinit(window.Settings.scratchJrVersion);
-
-                        case 7:
-                        case "end":
-                            return _context.stop();
-                    }
-                }
-            }, _callee, this);
-        }));
-
-        return function doNext(_x) {
-            return _ref.apply(this, arguments);
-        };
-    }();
-
     _OS2.default.getsettings(doNext);
     _OS2.default.analyticsEvent("editor", "project_editor_open");
+    function doNext(str) {
+        var list = str.split(",");
+        _OS2.default.path = list[1] == "0" ? list[0] + "/" : undefined;
+        _Record2.default.available = (0, _Web.audioRecorderAvailable)();
+        _Camera2.default.available = (0, _Web.videoRecorderAvailable)();
+        _ScratchJr2.default.appinit(window.Settings.scratchJrVersion);
+    }
 }
 
 /***/ }),
@@ -86583,6 +86599,80 @@ exports.default = IO;
 
 /***/ }),
 
+/***/ "./src/tablet/MediaBlocked.js":
+/*!************************************!*\
+  !*** ./src/tablet/MediaBlocked.js ***!
+  \************************************/
+/*! no static exports found */
+/***/ (function(module, exports, __webpack_require__) {
+
+"use strict";
+
+
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+exports.mediaBlockedMessage = mediaBlockedMessage;
+exports.newMediaBlockedNotice = newMediaBlockedNotice;
+
+var _lib = __webpack_require__(/*! ../utils/lib */ "./src/utils/lib.js");
+
+var icons = {
+    microphone: "assets/lib/mic.svg",
+    camera: "assets/paint/cameraSnap.svg"
+}; // Picture-first notice for when the browser won't give us the microphone or camera.
+// Young students can't read a permission error, so the crossed-out picture carries the
+// meaning and the short line underneath tells a teacher what to do.
+
+var slash = '<svg viewBox="0 0 100 100" style="position:absolute;left:0;top:0;width:100%;height:100%">' + '<circle cx="50" cy="50" r="44" fill="none" stroke="#E0332E" stroke-width="9"/>' + '<line x1="19" y1="19" x2="81" y2="81" stroke="#E0332E" stroke-width="9"/></svg>';
+
+// device is "microphone" or "camera"; err is what getUserMedia rejected with.
+function mediaBlockedMessage(err, device) {
+    var name = device.charAt(0).toUpperCase() + device.slice(1);
+    // CodeHS turns media off per class by replacing getUserMedia with a function that
+    // rejects with "Microphone disabled for your class." (it blocks the camera too).
+    if (err && /disabled for your class/i.test(err.message)) {
+        return name + " disabled for your class.";
+    }
+    switch (err && err.name) {
+        case "NotAllowedError":
+        case "SecurityError":
+            return name + " is blocked. Teacher: click the icon left of the web address and allow the " + device + ".";
+        case "NotFoundError":
+        case "OverconstrainedError":
+            return "No " + device + " found on this device.";
+        default:
+            return name + " is not working. Close other apps that use it, then try again.";
+    }
+}
+
+function newMediaBlockedNotice(parent, device, message, size) {
+    var box = (0, _lib.newHTML)("div", "mediablocked", parent);
+    (0, _lib.setProps)(box.style, {
+        textAlign: "center",
+        fontFamily: "Helvetica, Arial, sans-serif",
+        fontWeight: "bold",
+        color: "#355D7C",
+        fontSize: Math.max(12, Math.round(size / 5)) + "px",
+        lineHeight: "1.25"
+    });
+    var picture = (0, _lib.newHTML)("div", null, box);
+    (0, _lib.setProps)(picture.style, {
+        position: "relative",
+        width: size + "px",
+        height: size + "px",
+        margin: "0 auto",
+        background: "url(" + (0, _lib.absoluteURL)(icons[device]) + ") no-repeat center / 70%"
+    });
+    picture.innerHTML = slash;
+    var text = (0, _lib.newHTML)("p", null, box);
+    (0, _lib.setProps)(text.style, { margin: "0.4em 0.6em 0" });
+    text.textContent = message;
+    return box;
+}
+
+/***/ }),
+
 /***/ "./src/tablet/MediaLib.js":
 /*!********************************!*\
   !*** ./src/tablet/MediaLib.js ***!
@@ -86964,6 +87054,11 @@ var OS = function () {
         value: function recorddisappear(b, fcn) {
             tabletInterface.recorddisappear(b, fcn);
         }
+    }, {
+        key: "openmicrophone",
+        value: function openmicrophone() {
+            return tabletInterface.openmicrophone();
+        }
 
         // Record state
 
@@ -87151,35 +87246,27 @@ window.OS = OS;
 Object.defineProperty(exports, "__esModule", {
     value: true
 });
-exports.setupMediaRecording = undefined;
+exports.openMicrophone = undefined;
 
 var _createClass = function () { function defineProperties(target, props) { for (var i = 0; i < props.length; i++) { var descriptor = props[i]; descriptor.enumerable = descriptor.enumerable || false; descriptor.configurable = true; if ("value" in descriptor) descriptor.writable = true; Object.defineProperty(target, descriptor.key, descriptor); } } return function (Constructor, protoProps, staticProps) { if (protoProps) defineProperties(Constructor.prototype, protoProps); if (staticProps) defineProperties(Constructor, staticProps); return Constructor; }; }();
 
-var setupMediaRecording = exports.setupMediaRecording = function () {
+// Must be called from the tap that opens the recorder: browsers tie the permission
+// prompt to a user gesture. Resolves when recording is possible, rejects with the
+// getUserMedia error otherwise.
+var openMicrophone = exports.openMicrophone = function () {
     var _ref = _asyncToGenerator( /*#__PURE__*/regeneratorRuntime.mark(function _callee3() {
         var _this = this;
 
-        var audioStream, recorderAudioContext, audioStreamSource, bufferLength;
+        var recorderAudioContext, audioStreamSource, bufferLength;
         return regeneratorRuntime.wrap(function _callee3$(_context3) {
             while (1) {
                 switch (_context3.prev = _context3.next) {
                     case 0:
-                        if (!(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)) {
-                            _context3.next = 3;
-                            break;
-                        }
-
-                        console.log("Media recording unsupported!");
-                        return _context3.abrupt("return");
+                        closeMicrophone();
+                        _context3.next = 3;
+                        return navigator.mediaDevices.getUserMedia({ audio: true });
 
                     case 3:
-                        _context3.prev = 3;
-                        _context3.next = 6;
-                        return navigator.mediaDevices.getUserMedia({
-                            audio: true
-                        });
-
-                    case 6:
                         audioStream = _context3.sent;
                         recorderAudioContext = new AudioContext();
                         audioStreamSource = recorderAudioContext.createMediaStreamSource(audioStream);
@@ -87283,28 +87370,21 @@ var setupMediaRecording = exports.setupMediaRecording = function () {
                         bufferLength = audioAnalyser.frequencyBinCount;
 
                         audioVolumeBuffer = new Uint8Array(bufferLength);
-                        _context3.next = 21;
-                        break;
 
-                    case 18:
-                        _context3.prev = 18;
-                        _context3.t0 = _context3["catch"](3);
-
-                        console.log("Audio recording error!", _context3.t0);
-
-                    case 21:
+                    case 13:
                     case "end":
                         return _context3.stop();
                 }
             }
-        }, _callee3, this, [[3, 18]]);
+        }, _callee3, this);
     }));
 
-    return function setupMediaRecording() {
+    return function openMicrophone() {
         return _ref.apply(this, arguments);
     };
 }();
 
+exports.closeMicrophone = closeMicrophone;
 exports.audioRecorderAvailable = audioRecorderAvailable;
 exports.videoRecorderAvailable = videoRecorderAvailable;
 
@@ -87361,8 +87441,22 @@ function calculateVolumeLevel(audioData) {
     return volume;
 }
 
+// The microphone is opened only while the record dialog is open, so the editor never
+// asks for it on startup and the stream is released when the dialog closes.
+var audioStream = null;function closeMicrophone() {
+    if (audioStream !== null) {
+        audioStream.getTracks().forEach(function (track) {
+            return track.stop();
+        });
+        audioStream = null;
+    }
+    audioRecorder = null;
+    audioAnalyser = null;
+    audioVolumeBuffer = null;
+}
+
 function audioRecorderAvailable() {
-    return audioRecorder !== null;
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 }
 
 function videoRecorderAvailable() {
@@ -87759,7 +87853,13 @@ var Web = function () {
         key: "recorddisappear",
         value: function recorddisappear(b, fcn) {
             console.log("recorddisappear");
+            closeMicrophone();
             if (fcn) fcn();
+        }
+    }, {
+        key: "openmicrophone",
+        value: function openmicrophone() {
+            return openMicrophone();
         }
 
         // Record state
@@ -88956,10 +89056,15 @@ function isThumbnail(md5) {
 Object.defineProperty(exports, "__esModule", {
     value: true
 });
+exports.WebVideo = undefined;
 
 var _createClass = function () { function defineProperties(target, props) { for (var i = 0; i < props.length; i++) { var descriptor = props[i]; descriptor.enumerable = descriptor.enumerable || false; descriptor.configurable = true; if ("value" in descriptor) descriptor.writable = true; Object.defineProperty(target, descriptor.key, descriptor); } } return function (Constructor, protoProps, staticProps) { if (protoProps) defineProperties(Constructor.prototype, protoProps); if (staticProps) defineProperties(Constructor, staticProps); return Constructor; }; }();
 
+var _MediaBlocked = __webpack_require__(/*! ./MediaBlocked */ "./src/tablet/MediaBlocked.js");
+
 function _classCallCheck(instance, Constructor) { if (!(instance instanceof Constructor)) { throw new TypeError("Cannot call a class as a function"); } }
+
+var debugLog = console.log;
 
 // Most of this is taken from the ScratchJr Desktop port
 // https://github.com/jfo8000/ScratchJr-Desktop/blob/919482d724904a560d6c77dab06240341584c502/src/electronClient.js#L728
@@ -89104,6 +89209,8 @@ var WebVideo = exports.WebVideo = function () {
     _createClass(WebVideo, [{
         key: "show",
         value: function show() {
+            var _this = this;
+
             if (!this.cameraPickerDiv) {
                 this.cameraPickerDiv = document.createElement("div");
                 this.cameraPickerDiv.setAttribute("style", "z-index:90000; position:absolute; top:0px, left:0px, width: 1000px; height: 1000px;");
@@ -89137,6 +89244,20 @@ var WebVideo = exports.WebVideo = function () {
 
                 this.videoCaptureElement = new VideoCapture(this.videoElement);
                 this.videoCaptureElement.isRecordingPermitted = true;
+                this.videoCaptureElement.errorHandler = function (err) {
+                    if (!_this.cameraPickerDiv) {
+                        return;
+                    }
+                    // Centered on the shape being filled, wide enough to read.
+                    var w = Math.max(_this.shapeData.width, 280);
+                    var notice = (0, _MediaBlocked.newMediaBlockedNotice)(_this.cameraPickerDiv, "camera", (0, _MediaBlocked.mediaBlockedMessage)(err, "camera"), 80);
+                    _this.layoutDiv(notice, _this.shapeData.x + (_this.shapeData.width - w) / 2, _this.shapeData.y, w);
+                    // The camera icon is white, so use the toolbar blue behind it.
+                    notice.style.background = "#4682B5";
+                    notice.style.color = "#FFF";
+                    notice.style.borderRadius = "8px";
+                    notice.style.padding = "8px 0";
+                };
                 this.videoCaptureElement.startRecord({
                     video: {
                         width: this.shapeData.width,

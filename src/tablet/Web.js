@@ -38,71 +38,78 @@ function calculateVolumeLevel(audioData) {
     return volume;
 }
 
-export async function setupMediaRecording() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        console.log("Media recording unsupported!");
-        return;
-    }
+// The microphone is opened only while the record dialog is open, so the editor never
+// asks for it on startup and the stream is released when the dialog closes.
+let audioStream = null;
 
-    try {
-        const audioStream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
+// Must be called from the tap that opens the recorder: browsers tie the permission
+// prompt to a user gesture. Resolves when recording is possible, rejects with the
+// getUserMedia error otherwise.
+export async function openMicrophone() {
+    closeMicrophone();
+    audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const recorderAudioContext = new AudioContext();
+    const audioStreamSource =
+        recorderAudioContext.createMediaStreamSource(audioStream);
+    audioAnalyser = recorderAudioContext.createAnalyser();
+    audioStreamSource.connect(audioAnalyser);
+    audioRecorder = new MediaRecorder(audioStream);
+    audioRecorder.addEventListener("dataavailable", (e) =>
+        latestAudioChunks.push(e.data)
+    );
+    audioRecorder.addEventListener("stop", async () => {
+        const audioBlob = new File(latestAudioChunks, "recording.webm", {
+            type: "audio/webm",
         });
-        const recorderAudioContext = new AudioContext();
-        const audioStreamSource =
-            recorderAudioContext.createMediaStreamSource(audioStream);
-        audioAnalyser = recorderAudioContext.createAnalyser();
-        audioStreamSource.connect(audioAnalyser);
-        audioRecorder = new MediaRecorder(audioStream);
-        audioRecorder.addEventListener("dataavailable", (e) =>
-            latestAudioChunks.push(e.data)
-        );
-        audioRecorder.addEventListener("stop", async () => {
-            const audioBlob = new File(latestAudioChunks, "recording.webm", {
-                type: "audio/webm",
-            });
 
-            Record.setButtonsEnabled(false);
+        Record.setButtonsEnabled(false);
 
-            try {
-                if (window.canSave) {
-                    latestAudioURL = await window.uploadAudio(audioBlob);
-                } else {
-                    latestAudioURL = URL.createObjectURL(audioBlob);
-                }
-            } catch (err) {
-                console.log("Audio upload error!", err);
-                return;
-            } finally {
-                Record.setButtonsEnabled(true);
+        try {
+            if (window.canSave) {
+                latestAudioURL = await window.uploadAudio(audioBlob);
+            } else {
+                latestAudioURL = URL.createObjectURL(audioBlob);
             }
+        } catch (err) {
+            console.log("Audio upload error!", err);
+            return;
+        } finally {
+            Record.setButtonsEnabled(true);
+        }
 
-            Record.soundname = latestAudioURL;
+        Record.soundname = latestAudioURL;
 
-            // Create a FileReader to read the Blob as an ArrayBuffer
-            // We need to do this to decode the audio data and save it
-            // as a buffer in our sound management system.
-            const reader = new FileReader();
+        // Create a FileReader to read the Blob as an ArrayBuffer
+        // We need to do this to decode the audio data and save it
+        // as a buffer in our sound management system.
+        const reader = new FileReader();
 
-            reader.addEventListener("loadend", async () => {
-                const audioBuffer = await audioContext.decodeAudioData(
-                    reader.result
-                );
-                audioBuffers["__recording__"] = audioBuffer;
-            });
-
-            reader.readAsArrayBuffer(audioBlob);
+        reader.addEventListener("loadend", async () => {
+            const audioBuffer = await audioContext.decodeAudioData(
+                reader.result
+            );
+            audioBuffers["__recording__"] = audioBuffer;
         });
 
-        const bufferLength = audioAnalyser.frequencyBinCount;
-        audioVolumeBuffer = new Uint8Array(bufferLength);
-    } catch (err) {
-        console.log("Audio recording error!", err);
+        reader.readAsArrayBuffer(audioBlob);
+    });
+
+    const bufferLength = audioAnalyser.frequencyBinCount;
+    audioVolumeBuffer = new Uint8Array(bufferLength);
+}
+
+export function closeMicrophone() {
+    if (audioStream !== null) {
+        audioStream.getTracks().forEach((track) => track.stop());
+        audioStream = null;
     }
+    audioRecorder = null;
+    audioAnalyser = null;
+    audioVolumeBuffer = null;
 }
 
 export function audioRecorderAvailable() {
-    return audioRecorder !== null;
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 }
 
 export function videoRecorderAvailable() {
@@ -333,7 +340,12 @@ export default class Web {
 
     static recorddisappear(b, fcn) {
         console.log("recorddisappear");
+        closeMicrophone();
         if (fcn) fcn();
+    }
+
+    static openmicrophone() {
+        return openMicrophone();
     }
 
     // Record state

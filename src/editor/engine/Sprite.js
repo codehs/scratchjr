@@ -953,8 +953,10 @@ export default class Sprite {
         ti.onkeypress = function (evt) {
             me.handleWrite(evt);
         };
-        ti.onkeyup = function (evt) {
-            me.handleKeyUp(evt);
+        // input, not keyup: on-screen keyboards often insert text (suggestions,
+        // dictation, IME commits) without sending key events.
+        ti.oninput = function (evt) {
+            me.handleInput(evt);
         };
         ti.onsubmit = function () {
             me.unfocusText();
@@ -1001,7 +1003,7 @@ export default class Sprite {
         }
     }
 
-    handleKeyUp (e) {
+    handleInput (e) {
         var ti = e.target;
         if (!(ti.parentNode).textsprite) {
             return;
@@ -1013,6 +1015,7 @@ export default class Sprite {
         var ti = document.forms.activetextbox.typing;
         ti.onblur = undefined;
         ti.onkeypress = undefined;
+        ti.oninput = undefined;
         ti.onsubmit = undefined;
     }
 

@@ -167,6 +167,10 @@ export default class OS {
         tabletInterface.recorddisappear(b, fcn);
     }
 
+    static openmicrophone() {
+        return tabletInterface.openmicrophone();
+    }
+
     // Record state
     static askpermission() {}
 
