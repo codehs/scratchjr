@@ -336,10 +336,11 @@ export default class BlockKeyboard {
         }
         gn('palette').setAttribute('aria-label', text(categories[Palette.numcat]));
         var blocks = BlockKeyboard.paletteBlocks();
+        var stop = Math.max(blocks.indexOf(document.activeElement), 0);
         for (var j = 0; j < blocks.length; j++) {
             blocks[j].setAttribute('role', 'button');
             blocks[j].setAttribute('aria-label', describe(blocks[j].owner));
-            blocks[j].setAttribute('tabindex', (j == 0) ? '0' : '-1');
+            blocks[j].setAttribute('tabindex', (j == stop) ? '0' : '-1');
         }
     }
 
@@ -661,11 +662,29 @@ export default class BlockKeyboard {
         var list = JSON.parse(JSON.stringify(scripts));
         escapeWords(list);
         for (var i = 0; i < list.length; i++) {
-            sc.owner.recreateStrip(list[i]);
+            BlockKeyboard.pin(sc.owner, sc.owner.recreateStrip(list[i])[0], scripts[i][0]);
         }
         ScriptsPane.scroll.adjustCanvas();
         ScriptsPane.scroll.refresh();
         BlockKeyboard.refresh();
+    }
+
+    // recreateStrip moves a repeat up from its saved place when it holds a
+    // taller block, such as another repeat. Put the script back, or it would
+    // creep up the page with every keyboard edit.
+    static pin (owner, first, data) {
+        if (!first || (first.blocktype != data[0])) {
+            return;
+        }
+        var dx = data[2] * first.scale - first.div.left;
+        var dy = data[3] * first.scale - first.div.top;
+        if ((Math.abs(dx) < 0.01) && (Math.abs(dy) < 0.01)) {
+            return;
+        }
+        var group = owner.findGroup(first);
+        for (var i = 0; i < group.length; i++) {
+            group[i].moveBlock(group[i].div.left + dx, group[i].div.top + dy);
+        }
     }
 
     static record (name) {
@@ -1184,6 +1203,7 @@ export default class BlockKeyboard {
         }
         var redo = (key == 'y') || e.shiftKey;
         var inScripts = gn('scripts').contains(document.activeElement);
+        var inPalette = BlockKeyboard.paletteBlocks().indexOf(document.activeElement);
         var path = cursor ? cursor.path : [0, 0];
         if (redo) {
             Undo.nextStep(e);
@@ -1193,6 +1213,13 @@ export default class BlockKeyboard {
         BlockKeyboard.refresh();
         if (inScripts) {
             BlockKeyboard.focusNear(path);
+        }
+        // Undo rebuilds the sound and end palettes, which drops the focus
+        var blocks = BlockKeyboard.paletteBlocks();
+        if ((inPalette > -1) && (blocks.indexOf(document.activeElement) < 0) && (blocks.length > 0)) {
+            BlockKeyboard.refreshPalette(); // the new blocks cannot take the focus before this
+            BlockKeyboard.focus(blocks[Math.min(inPalette, blocks.length - 1)]);
+            BlockKeyboard.refreshPalette(); // moves the tab stop to the focused block
         }
         BlockKeyboard.announce(text(redo ? 'KEYBOARD_REDO' : 'KEYBOARD_UNDO'));
         return true;
