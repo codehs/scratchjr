@@ -198,6 +198,15 @@ function rowKey (e, index, count) {
     return -1;
 }
 
+// True when the focus got there from the keyboard, not from a click or a tap
+function byKeyboard (el) {
+    try {
+        return el.matches(':focus-visible');
+    } catch (e) {
+        return true; // browsers without :focus-visible
+    }
+}
+
 // Strips keep their slots together; a strip of its own is a group too
 function groupOf (slot) {
     return (slot.length == 1) ? -1 : slot[0];
@@ -526,6 +535,9 @@ export default class BlockKeyboard {
             key = BlockKeyboard.editingNumber() ? 'KEYBOARD_HINT_NUMBER' :
                 (moving ? 'KEYBOARD_HINT_MOVING' : 'KEYBOARD_HINT_SCRIPT');
         }
+        if (!byKeyboard(el)) {
+            key = null;
+        }
         hint.textContent = key ? text(key) : '';
         hint.className = key ? 'kbhint on' : 'kbhint';
         BlockKeyboard.markAnchor();
@@ -754,7 +766,9 @@ export default class BlockKeyboard {
             block: item.block,
             path: item.path
         };
-        BlockKeyboard.reveal(item.block.div);
+        if (byKeyboard(e.target)) {
+            BlockKeyboard.reveal(item.block.div);
+        }
     }
 
     static editingNumber () {
