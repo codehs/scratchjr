@@ -66904,6 +66904,10 @@ var moving = null; // the block being moved, while it is picked up
 var activeScript = null;
 var textBlock = null; // the block whose words are being typed
 var announceTimer = undefined;
+var watcher = undefined; // sees the scripts change
+var stale = false; // the scripts changed since their blocks were last named
+var settleTimer = undefined;
+var wasDragged = false; // a drag was under way when the timer last ran
 
 function text(key, formatting) {
     return _Localization2.default.localizeWithDefault(key, strings[key] || key, formatting);
@@ -67062,13 +67066,48 @@ var BlockKeyboard = function () {
             new MutationObserver(BlockKeyboard.refreshPalette).observe(pal, {
                 childList: true
             });
-            new MutationObserver(BlockKeyboard.refresh).observe((0, _lib.gn)('scriptscontainer'), {
+            watcher = new MutationObserver(BlockKeyboard.changed);
+            watcher.observe((0, _lib.gn)('scriptscontainer'), {
                 childList: true,
                 subtree: true,
                 characterData: true
             });
+            // The keys and the focus read the names, so bring them up to date first
+            document.addEventListener('keydown', BlockKeyboard.settle, true);
+            document.addEventListener('focusin', BlockKeyboard.settle, true);
             BlockKeyboard.refreshPalette();
             BlockKeyboard.refresh();
+        }
+
+        // Naming every block takes time a drag with the mouse or a finger should not
+        // pay for, so the names wait until the drag is over and are set once
+
+    }, {
+        key: 'changed',
+        value: function changed() {
+            stale = true;
+            if (!settleTimer) {
+                settleTimer = setTimeout(BlockKeyboard.settleLater, 100);
+            }
+        }
+    }, {
+        key: 'settleLater',
+        value: function settleLater() {
+            settleTimer = undefined;
+            // After a drag, wait once more so the naming does not land on the drop
+            if (_Events2.default.dragged || wasDragged) {
+                wasDragged = _Events2.default.dragged;
+                settleTimer = setTimeout(BlockKeyboard.settleLater, 100);
+            } else {
+                BlockKeyboard.settle();
+            }
+        }
+    }, {
+        key: 'settle',
+        value: function settle() {
+            if (stale) {
+                BlockKeyboard.refresh();
+            }
         }
     }, {
         key: 'addHelp',
@@ -67308,6 +67347,9 @@ var BlockKeyboard = function () {
                 pane.setAttribute('tabindex', '0');
             }
             BlockKeyboard.markAnchor();
+            // The names now match the scripts, whatever changes are still to be reported
+            watcher.takeRecords();
+            stale = false;
         }
 
         // The block a new block goes after: the one the keyboard was last on, or
@@ -71919,7 +71961,7 @@ var ScriptsPane = function () {
                 currentsc.owner.scriptsMouseDown(evt);
             };
             scroll.update();
-            _BlockKeyboard2.default.refresh();
+            _BlockKeyboard2.default.changed();
         }
     }, {
         key: "runBlock",
@@ -75055,7 +75097,7 @@ var Undo = function () {
             _ScratchJr2.default.changed = true;
 
             // The spoken names of the blocks include their values and positions
-            _BlockKeyboard2.default.refresh();
+            _BlockKeyboard2.default.changed();
         }
 
         //////////////////////////////////

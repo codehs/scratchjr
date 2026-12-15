@@ -112,6 +112,10 @@ let moving = null; // the block being moved, while it is picked up
 let activeScript = null;
 let textBlock = null; // the block whose words are being typed
 let announceTimer = undefined;
+let watcher = undefined; // sees the scripts change
+let stale = false; // the scripts changed since their blocks were last named
+let settleTimer = undefined;
+let wasDragged = false; // a drag was under way when the timer last ran
 
 function text (key, formatting) {
     return Localization.localizeWithDefault(key, strings[key] || key, formatting);
@@ -264,13 +268,43 @@ export default class BlockKeyboard {
         new MutationObserver(BlockKeyboard.refreshPalette).observe(pal, {
             childList: true
         });
-        new MutationObserver(BlockKeyboard.refresh).observe(gn('scriptscontainer'), {
+        watcher = new MutationObserver(BlockKeyboard.changed);
+        watcher.observe(gn('scriptscontainer'), {
             childList: true,
             subtree: true,
             characterData: true
         });
+        // The keys and the focus read the names, so bring them up to date first
+        document.addEventListener('keydown', BlockKeyboard.settle, true);
+        document.addEventListener('focusin', BlockKeyboard.settle, true);
         BlockKeyboard.refreshPalette();
         BlockKeyboard.refresh();
+    }
+
+    // Naming every block takes time a drag with the mouse or a finger should not
+    // pay for, so the names wait until the drag is over and are set once
+    static changed () {
+        stale = true;
+        if (!settleTimer) {
+            settleTimer = setTimeout(BlockKeyboard.settleLater, 100);
+        }
+    }
+
+    static settleLater () {
+        settleTimer = undefined;
+        // After a drag, wait once more so the naming does not land on the drop
+        if (Events.dragged || wasDragged) {
+            wasDragged = Events.dragged;
+            settleTimer = setTimeout(BlockKeyboard.settleLater, 100);
+        } else {
+            BlockKeyboard.settle();
+        }
+    }
+
+    static settle () {
+        if (stale) {
+            BlockKeyboard.refresh();
+        }
     }
 
     static addHelp (el, key) {
@@ -491,6 +525,9 @@ export default class BlockKeyboard {
             pane.setAttribute('tabindex', '0');
         }
         BlockKeyboard.markAnchor();
+        // The names now match the scripts, whatever changes are still to be reported
+        watcher.takeRecords();
+        stale = false;
     }
 
     // The block a new block goes after: the one the keyboard was last on, or

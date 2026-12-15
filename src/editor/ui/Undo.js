@@ -67,7 +67,7 @@ export default class Undo {
         ScratchJr.changed = true;
 
         // The spoken names of the blocks include their values and positions
-        BlockKeyboard.refresh();
+        BlockKeyboard.changed();
     }
 
     //////////////////////////////////

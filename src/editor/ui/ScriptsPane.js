@@ -66,7 +66,7 @@ export default class ScriptsPane {
             currentsc.owner.scriptsMouseDown(evt);
         };
         scroll.update();
-        BlockKeyboard.refresh();
+        BlockKeyboard.changed();
     }
 
     static runBlock(e, div) {
