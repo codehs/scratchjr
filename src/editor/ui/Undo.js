@@ -7,6 +7,7 @@ import Thumbs from './Thumbs';
 import Project from './Project';
 import Palette from './Palette';
 import UI from './UI';
+import BlockKeyboard from './BlockKeyboard';
 import ScratchAudio from '../../utils/ScratchAudio';
 import {newHTML, isTablet, gn} from '../../utils/lib';
 
@@ -64,6 +65,9 @@ export default class Undo {
         // Project change state is usually tracked by looking if a particular action would record an undo
         // We need slightly more specific behavior for story starters, so storyStarted is unaffected here.
         ScratchJr.changed = true;
+
+        // The spoken names of the blocks include their values and positions
+        BlockKeyboard.refresh();
     }
 
     //////////////////////////////////

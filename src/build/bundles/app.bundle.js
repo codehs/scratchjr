@@ -60446,11 +60446,9 @@ var ScratchJr = function () {
     }, {
         key: "handleKeyDown",
         value: function handleKeyDown(evt) {
-            // 48 is the keyCode for 0
-            // 57 is the keyCode for 9
-            // For the detail of keyCode of keyboard event
-            // please refer to https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/keyCode#value_of_keycode
-            if (evt.keyCode >= 48 && evt.keyCode <= 57 || evt.key == "-") {
+            // Match the typed character, not the keyCode: the number pad has its
+            // own keyCodes, and Shift with a digit key types a symbol
+            if (/^[0-9-]$/.test(evt.key)) {
                 // if the user input numbers or negative sign
                 ScratchJr.fillValueWithKey(evt.key);
                 return;
@@ -61657,6 +61655,7 @@ var BlockArg = function () {
     }, {
         key: 'addImageMenu',
         value: function addImageMenu(fcn) {
+            this.closeMenu = fcn;
             this.drawChoice(this.daddy.blockicon);
             this.button = this.addPressButton();
             if (!this.daddy.inpalette) {
@@ -62336,6 +62335,204 @@ var Menu = function () {
 }();
 
 exports.default = Menu;
+
+/***/ }),
+
+/***/ "./src/editor/blocks/StripEdit.js":
+/*!****************************************!*\
+  !*** ./src/editor/blocks/StripEdit.js ***!
+  \****************************************/
+/*! no static exports found */
+/***/ (function(module, exports, __webpack_require__) {
+
+"use strict";
+
+
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+exports.listAt = listAt;
+exports.blockAt = blockAt;
+exports.samePath = samePath;
+exports.visualOrder = visualOrder;
+exports.removeBlock = removeBlock;
+exports.insertBlock = insertBlock;
+exports.slotsFor = slotsFor;
+exports.slotAfter = slotAfter;
+exports.freeSpot = freeSpot;
+/*
+Edits to a character's scripts in the saved format (see Project.encodeStrip):
+a list of strips, each a list of blocks [blocktype, arg, x, y], with the blocks
+inside a repeat in a fifth entry.
+
+A path addresses a block as [strip, index, index inside, ...]. A slot is the
+path a block would have once inserted, or [strip] for a strip of its own.
+kindOf maps a blocktype to 'start', 'end', 'loop' or 'cmd'.
+
+Nothing here touches the page, and nothing changes the scripts it is given.
+*/
+
+function listAt(scripts, path) {
+    var list = scripts[path[0]];
+    for (var i = 1; i < path.length - 1; i++) {
+        list = list[path[i]][4];
+    }
+    return list;
+}
+
+function blockAt(scripts, path) {
+    return listAt(scripts, path)[path[path.length - 1]];
+}
+
+function samePath(a, b) {
+    return a.join() == b.join();
+}
+
+function copy(scripts) {
+    return JSON.parse(JSON.stringify(scripts));
+}
+
+function isLoop(block) {
+    return block.length > 4;
+}
+
+// Strips from top to bottom, then left to right, as they appear in the programming area
+function visualOrder(scripts) {
+    var order = [];
+    for (var i = 0; i < scripts.length; i++) {
+        order.push(i);
+    }
+    return order.sort(function (a, b) {
+        return scripts[a][0][3] - scripts[b][0][3] || scripts[a][0][2] - scripts[b][0][2] || a - b;
+    });
+}
+
+// Takes a block out, with the blocks inside it. A strip left empty goes away;
+// a strip that loses its first block stays where it was.
+function removeBlock(scripts, path) {
+    var res = copy(scripts);
+    var list = listAt(res, path);
+    var block = list.splice(path[path.length - 1], 1)[0];
+    if (path.length == 2) {
+        if (list.length == 0) {
+            res.splice(path[0], 1);
+        } else if (path[1] == 0) {
+            list[0][2] = block[2];
+            list[0][3] = block[3];
+        }
+    }
+    return {
+        scripts: res,
+        block: block
+    };
+}
+
+// Puts a block in a slot. spot is where a strip of its own starts.
+function insertBlock(scripts, slot, block, spot) {
+    var res = copy(scripts);
+    block = copy(block);
+    if (slot.length == 1) {
+        block[2] = spot[0];
+        block[3] = spot[1];
+        res.splice(slot[0], 0, [block]);
+        return res;
+    }
+    var list = listAt(res, slot);
+    if (slot.length == 2 && slot[1] == 0 && list.length > 0) {
+        block[2] = list[0][2];
+        block[3] = list[0][3];
+    }
+    list.splice(slot[slot.length - 1], 0, block);
+    return res;
+}
+
+// A start block only begins a strip, an end block only finishes one, and
+// neither goes inside a repeat (same rules as Scripts.isValid for dragging)
+function fits(list, i, top, kind, kindOf) {
+    var first = list.length ? kindOf(list[0][0]) : null;
+    var last = list.length ? kindOf(list[list.length - 1][0]) : null;
+    if (kind == 'start') {
+        return top && i == 0 && first != 'start';
+    }
+    if (kind == 'end') {
+        return top && i == list.length && last != 'end';
+    }
+    if (i == 0 && first == 'start') {
+        return false;
+    }
+    return !(i == list.length && last == 'end');
+}
+
+function collectSlots(list, prefix, top, kind, kindOf, res) {
+    for (var i = 0; i <= list.length; i++) {
+        if (fits(list, i, top, kind, kindOf)) {
+            res.push(prefix.concat(i));
+        }
+        if (i < list.length && isLoop(list[i])) {
+            collectSlots(list[i][4], prefix.concat(i), false, kind, kindOf, res);
+        }
+    }
+}
+
+// Every slot a block of this kind may go in, in the order the slots appear on
+// screen, ending with a strip of its own
+function slotsFor(scripts, kind, kindOf, ownStrip) {
+    var res = [];
+    var order = visualOrder(scripts);
+    for (var i = 0; i < order.length; i++) {
+        collectSlots(scripts[order[i]], [order[i]], true, kind, kindOf, res);
+    }
+    res.push(ownStrip);
+    return res;
+}
+
+// The slot for a new block when the block at path is the current one: right
+// after it, or the nearest place its kind allows. Null when the strip has no
+// room for it.
+function slotAfter(scripts, path, kind, kindOf) {
+    if (!path) {
+        return [scripts.length];
+    }
+    var strip = scripts[path[0]];
+    if (kind == 'start') {
+        return kindOf(strip[0][0]) == 'start' ? [scripts.length] : [path[0], 0];
+    }
+    if (kind == 'end') {
+        return kindOf(strip[strip.length - 1][0]) == 'end' ? null : [path[0], strip.length];
+    }
+    var block = blockAt(scripts, path);
+    if (isLoop(block) && block[4].length == 0) {
+        return path.concat(0);
+    }
+    if (kindOf(block[0]) == 'end') {
+        return path;
+    }
+    return path.slice(0, -1).concat(path[path.length - 1] + 1);
+}
+
+function lowest(list, bottom) {
+    for (var i = 0; i < list.length; i++) {
+        bottom = Math.max(bottom, list[i][3] + (isLoop(list[i]) ? 100 : 80));
+        if (isLoop(list[i])) {
+            bottom = lowest(list[i][4], bottom);
+        }
+    }
+    return bottom;
+}
+
+// Where a new strip starts: under the lowest block, in line with the leftmost strip
+function freeSpot(scripts) {
+    if (scripts.length == 0) {
+        return [30, 30];
+    }
+    var x = scripts[0][0][2];
+    var bottom = 0;
+    for (var i = 0; i < scripts.length; i++) {
+        x = Math.min(x, scripts[i][0][2]);
+        bottom = lowest(scripts[i], bottom);
+    }
+    return [x, bottom + 20];
+}
 
 /***/ }),
 
@@ -66544,6 +66741,1328 @@ exports.default = Alert;
 
 /***/ }),
 
+/***/ "./src/editor/ui/BlockKeyboard.js":
+/*!****************************************!*\
+  !*** ./src/editor/ui/BlockKeyboard.js ***!
+  \****************************************/
+/*! no static exports found */
+/***/ (function(module, exports, __webpack_require__) {
+
+"use strict";
+
+
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+
+var _createClass = function () { function defineProperties(target, props) { for (var i = 0; i < props.length; i++) { var descriptor = props[i]; descriptor.enumerable = descriptor.enumerable || false; descriptor.configurable = true; if ("value" in descriptor) descriptor.writable = true; Object.defineProperty(target, descriptor.key, descriptor); } } return function (Constructor, protoProps, staticProps) { if (protoProps) defineProperties(Constructor.prototype, protoProps); if (staticProps) defineProperties(Constructor, staticProps); return Constructor; }; }(); //////////////////////////////////////////////////
+//  Keyboard and screen reader access to the blocks: the category
+//  selector, the palette and the scripts of the current character
+//////////////////////////////////////////////////
+
+var _ScratchJr = __webpack_require__(/*! ../ScratchJr */ "./src/editor/ScratchJr.js");
+
+var _ScratchJr2 = _interopRequireDefault(_ScratchJr);
+
+var _BlockSpecs = __webpack_require__(/*! ../blocks/BlockSpecs */ "./src/editor/blocks/BlockSpecs.js");
+
+var _BlockSpecs2 = _interopRequireDefault(_BlockSpecs);
+
+var _Menu = __webpack_require__(/*! ../blocks/Menu */ "./src/editor/blocks/Menu.js");
+
+var _Menu2 = _interopRequireDefault(_Menu);
+
+var _Palette = __webpack_require__(/*! ./Palette */ "./src/editor/ui/Palette.js");
+
+var _Palette2 = _interopRequireDefault(_Palette);
+
+var _Project = __webpack_require__(/*! ./Project */ "./src/editor/ui/Project.js");
+
+var _Project2 = _interopRequireDefault(_Project);
+
+var _ScriptsPane = __webpack_require__(/*! ./ScriptsPane */ "./src/editor/ui/ScriptsPane.js");
+
+var _ScriptsPane2 = _interopRequireDefault(_ScriptsPane);
+
+var _Undo = __webpack_require__(/*! ./Undo */ "./src/editor/ui/Undo.js");
+
+var _Undo2 = _interopRequireDefault(_Undo);
+
+var _OS = __webpack_require__(/*! ../../tablet/OS */ "./src/tablet/OS.js");
+
+var _OS2 = _interopRequireDefault(_OS);
+
+var _Events = __webpack_require__(/*! ../../utils/Events */ "./src/utils/Events.js");
+
+var _Events2 = _interopRequireDefault(_Events);
+
+var _Localization = __webpack_require__(/*! ../../utils/Localization */ "./src/utils/Localization.js");
+
+var _Localization2 = _interopRequireDefault(_Localization);
+
+var _ScratchAudio = __webpack_require__(/*! ../../utils/ScratchAudio */ "./src/utils/ScratchAudio.js");
+
+var _ScratchAudio2 = _interopRequireDefault(_ScratchAudio);
+
+var _lib = __webpack_require__(/*! ../../utils/lib */ "./src/utils/lib.js");
+
+var _StripEdit = __webpack_require__(/*! ../blocks/StripEdit */ "./src/editor/blocks/StripEdit.js");
+
+function _interopRequireDefault(obj) { return obj && obj.__esModule ? obj : { default: obj }; }
+
+function _classCallCheck(instance, Constructor) { if (!(instance instanceof Constructor)) { throw new TypeError("Cannot call a class as a function"); } }
+
+// English text, used when the locale file has no entry for the key
+var strings = {
+    KEYBOARD_CATEGORIES: 'Block categories',
+    KEYBOARD_SCRIPTS: 'Programming area for {NAME}',
+    KEYBOARD_SCRIPTS_EMPTY: 'Programming area for {NAME}, no blocks',
+    KEYBOARD_BLOCK: 'block',
+    KEYBOARD_TEXT_FIELD: 'Words for the block',
+    KEYBOARD_PLAY_SOUND: 'Play Sound',
+    KEYBOARD_VALUE: '{BLOCK}, {VALUE}',
+    KEYBOARD_POSITION: '{BLOCK}. Block {N} of {COUNT}.',
+    KEYBOARD_POSITION_INSIDE: '{BLOCK}. Block {N} of {COUNT} inside {PARENT}.',
+    KEYBOARD_SCRIPT_NUMBER: 'Script {N} of {COUNT}.',
+    KEYBOARD_COLOR_ORANGE: 'Orange',
+    KEYBOARD_COLOR_RED: 'Red',
+    KEYBOARD_COLOR_YELLOW: 'Yellow',
+    KEYBOARD_COLOR_GREEN: 'Green',
+    KEYBOARD_COLOR_BLUE: 'Blue',
+    KEYBOARD_COLOR_PURPLE: 'Purple',
+    KEYBOARD_SPEED_0: 'Slow',
+    KEYBOARD_SPEED_1: 'Medium',
+    KEYBOARD_SPEED_2: 'Fast',
+    KEYBOARD_WHERE_AFTER: 'after {BLOCK}',
+    KEYBOARD_WHERE_BEFORE: 'before {BLOCK}',
+    KEYBOARD_WHERE_INSIDE: 'inside {BLOCK}',
+    KEYBOARD_WHERE_NEW: 'in a new script',
+    KEYBOARD_ADDED: 'Added {BLOCK} {WHERE}.',
+    KEYBOARD_PICKED_UP: 'Picked up {BLOCK}. Use the arrow keys to move it, then press Space to drop it.',
+    KEYBOARD_MOVED: '{BLOCK} {WHERE}.',
+    KEYBOARD_DROPPED: 'Dropped {BLOCK} {WHERE}.',
+    KEYBOARD_PUT_BACK: 'Put {BLOCK} back.',
+    KEYBOARD_REMOVED: 'Removed {BLOCK}.',
+    KEYBOARD_NOTHING_TO_CHANGE: 'This block has nothing to change.',
+    KEYBOARD_ALREADY_ENDS: 'This script already has an end block.',
+    KEYBOARD_EDIT_NUMBER: 'Type a number, then press Enter.',
+    KEYBOARD_RUNNING: 'Running the script.',
+    KEYBOARD_STOPPED: 'Stopped.',
+    KEYBOARD_UNDO: 'Undo',
+    KEYBOARD_REDO: 'Redo',
+    KEYBOARD_HINT_CATEGORIES: 'Arrow keys: change the block category',
+    KEYBOARD_HINT_PALETTE: 'Arrow keys: choose a block \xB7 Enter: add it to the script',
+    KEYBOARD_HINT_SCRIPT: 'Arrow keys: go to a block \xB7 Enter: change it \xB7 Space: pick it up \xB7 ' + 'Delete: remove it \xB7 R: run the script',
+    KEYBOARD_HINT_MOVING: 'Arrow keys: move the block \xB7 Space: drop it \xB7 Escape: put it back',
+    KEYBOARD_HINT_NUMBER: 'Type a number \xB7 Enter: done \xB7 Escape: cancel',
+    KEYBOARD_HINT_MENU: 'Arrow keys: choose \xB7 Enter: select \xB7 Escape: cancel',
+    KEYBOARD_HINT_EMPTY: 'No blocks yet. Choose a block in the palette above and press Enter.'
+};
+
+// Localization keys of the block names, by blocktype
+var names = {
+    onflag: 'BLOCKS_GREEN_FLAG',
+    onclick: 'BLOCKS_ON_TAP',
+    ontouch: 'BLOCKS_ON_TOUCH',
+    onmessage: 'BLOCKS_ON_MESSAGE',
+    message: 'BLOCKS_SEND_MESSAGE',
+    forward: 'BLOCKS_MOVE_RIGHT',
+    back: 'BLOCKS_MOVE_LEFT',
+    up: 'BLOCKS_MOVE_UP',
+    down: 'BLOCKS_MOVE_DOWN',
+    right: 'BLOCKS_TURN_RIGHT',
+    left: 'BLOCKS_TURN_LEFT',
+    hop: 'BLOCKS_HOP',
+    home: 'BLOCKS_GO_HOME',
+    say: 'BLOCKS_SAY',
+    grow: 'BLOCKS_GROW',
+    shrink: 'BLOCKS_SHRINK',
+    same: 'BLOCKS_RESET_SIZE',
+    hide: 'BLOCKS_HIDE',
+    show: 'BLOCKS_SHOW',
+    changecolor: 'Change color',
+    resetcolor: 'Reset color',
+    playsnd: 'KEYBOARD_PLAY_SOUND',
+    playusersnd: 'BLOCKS_PLAY_RECORDED',
+    wait: 'BLOCKS_WAIT',
+    stopmine: 'BLOCKS_STOP',
+    setspeed: 'BLOCKS_SET_SPEED',
+    repeat: 'BLOCKS_REPEAT',
+    endstack: 'BLOCKS_END',
+    forever: 'BLOCKS_REPEAT_FOREVER',
+    gotopage: 'BLOCKS_GO_TO_PAGE'
+};
+
+// Localization keys of the category names, in the order of BlockSpecs.categories
+var categories = ['BLOCKS_TRIGGERING_BLOCKS', 'BLOCKS_MOTION_BLOCKS', 'BLOCKS_LOOKS_BLOCKS', 'BLOCKS_SOUND_BLOCKS', 'BLOCKS_CONTROL_BLOCKS', 'BLOCKS_END_BLOCKS'];
+
+var live = undefined; // spoken messages
+var hint = undefined; // the keys that work where the focus is
+var items = []; // blocks of the current character's scripts, in reading order
+var cursor = null; // the block the keyboard was last on; new blocks go after it
+var moving = null; // the block being moved, while it is picked up
+var activeScript = null;
+var textBlock = null; // the block whose words are being typed
+var announceTimer = undefined;
+
+function text(key, formatting) {
+    return _Localization2.default.localizeWithDefault(key, strings[key] || key, formatting);
+}
+
+function nameOf(blocktype) {
+    return text(names[blocktype] || blocktype);
+}
+
+// Same reading of the specs as Block.setBlockshapeFromSpecs
+function kindOf(blocktype) {
+    var spec = _BlockSpecs2.default.defs[blocktype];
+    if (!spec) {
+        return 'cmd';
+    }
+    if (blocktype == 'repeat') {
+        return 'loop';
+    }
+    if (spec[2] == _BlockSpecs2.default.yellowStart) {
+        return 'start';
+    }
+    if (spec[2] == _BlockSpecs2.default.redEnd || spec[2] == _BlockSpecs2.default.redEndLong) {
+        return 'end';
+    }
+    return 'cmd';
+}
+
+function choiceName(arg, choice) {
+    if (arg.argType == 'd') {
+        return text('KEYBOARD_SPEED_' + _BlockSpecs2.default.speeds.indexOf(choice));
+    }
+    return text('KEYBOARD_COLOR_' + choice.substring(choice.indexOf('_') + 1).toUpperCase());
+}
+
+function valueOf(block) {
+    var arg = block.arg;
+    if (!arg || arg.argValue == null) {
+        return '';
+    }
+    switch (arg.argType) {
+        case 'm':
+            return text('KEYBOARD_COLOR_' + arg.argValue.toString().toUpperCase());
+        case 'd':
+            return text('KEYBOARD_SPEED_' + arg.argValue);
+        case 's':
+            return arg.argValue.toString().split('.')[0];
+        default:
+            return arg.argValue.toString();
+    }
+}
+
+// What a block is called aloud: its name and the value it shows
+function describe(block) {
+    var name = nameOf(block.blocktype);
+    var value = valueOf(block);
+    return value == '' ? name : text('KEYBOARD_VALUE', {
+        BLOCK: name,
+        VALUE: value
+    });
+}
+
+function isKey(e, list) {
+    return list.indexOf(e.key) > -1;
+}
+
+function hasModifier(e) {
+    return e.altKey || e.ctrlKey || e.metaKey;
+}
+
+// Where an arrow, Home or End key leads in a row of count things, or -1 for other keys
+function rowKey(e, index, count) {
+    switch (e.key) {
+        case 'ArrowRight':
+        case 'ArrowDown':
+            return Math.min(index + 1, count - 1);
+        case 'ArrowLeft':
+        case 'ArrowUp':
+            return Math.max(index - 1, 0);
+        case 'Home':
+            return 0;
+        case 'End':
+            return count - 1;
+    }
+    return -1;
+}
+
+// Strips keep their slots together; a strip of its own is a group too
+function groupOf(slot) {
+    return slot.length == 1 ? -1 : slot[0];
+}
+
+// recreateStrip unescapes the words of say blocks
+function escapeWords(list) {
+    for (var i = 0; i < list.length; i++) {
+        if (list[i][0] == 'say' && typeof list[i][1] == 'string') {
+            list[i][1] = escape(list[i][1]);
+        }
+        if (list[i].length > 4) {
+            escapeWords(list[i][4]);
+        }
+    }
+}
+
+var BlockKeyboard = function () {
+    function BlockKeyboard() {
+        _classCallCheck(this, BlockKeyboard);
+    }
+
+    _createClass(BlockKeyboard, null, [{
+        key: 'setup',
+        value: function setup() {
+            live = (0, _lib.newHTML)('div', 'kbonly', _lib.frame);
+            live.setAttribute('role', 'status');
+
+            var sel = (0, _lib.gn)('selectors');
+            sel.setAttribute('role', 'tablist');
+            sel.setAttribute('aria-label', text('KEYBOARD_CATEGORIES'));
+            sel.addEventListener('keydown', BlockKeyboard.categoryKeyDown);
+
+            var pal = (0, _lib.gn)('palette');
+            pal.setAttribute('role', 'toolbar');
+            BlockKeyboard.addHelp(pal, 'KEYBOARD_HINT_PALETTE');
+            pal.addEventListener('keydown', BlockKeyboard.paletteKeyDown);
+            pal.addEventListener('focusin', BlockKeyboard.paletteFocusIn);
+            pal.addEventListener('focusout', _Palette2.default.closeHelpBalloon);
+
+            var pane = (0, _lib.gn)('scripts');
+            pane.setAttribute('role', 'application');
+            BlockKeyboard.addHelp(pane, 'KEYBOARD_HINT_SCRIPT');
+            pane.addEventListener('keydown', BlockKeyboard.scriptsKeyDown);
+            pane.addEventListener('focusin', BlockKeyboard.scriptsFocusIn);
+            hint = (0, _lib.newHTML)('div', 'kbhint', pane);
+            hint.setAttribute('aria-hidden', 'true');
+
+            var field = document.forms.editable.field;
+            field.setAttribute('aria-label', text('KEYBOARD_TEXT_FIELD'));
+            field.addEventListener('keydown', BlockKeyboard.textKeyDown);
+            field.addEventListener('blur', BlockKeyboard.textDone);
+
+            document.addEventListener('focusin', BlockKeyboard.focusMoved);
+            document.addEventListener('focusout', function () {
+                setTimeout(BlockKeyboard.focusMoved, 0);
+            });
+
+            // The palette and the scripts are rebuilt from many places (loading, undo,
+            // dragging, switching characters), so watch them instead of each caller
+            new MutationObserver(BlockKeyboard.refreshPalette).observe(pal, {
+                childList: true
+            });
+            new MutationObserver(BlockKeyboard.refresh).observe((0, _lib.gn)('scriptscontainer'), {
+                childList: true,
+                subtree: true,
+                characterData: true
+            });
+            BlockKeyboard.refreshPalette();
+            BlockKeyboard.refresh();
+        }
+    }, {
+        key: 'addHelp',
+        value: function addHelp(el, key) {
+            var help = (0, _lib.newHTML)('div', 'kbonly', _lib.frame);
+            help.setAttribute('id', el.id + 'keys');
+            help.textContent = text(key);
+            el.setAttribute('aria-describedby', help.id);
+        }
+    }, {
+        key: 'announce',
+        value: function announce(str) {
+            clearTimeout(announceTimer);
+            live.textContent = '';
+            announceTimer = setTimeout(function () {
+                live.textContent = str;
+            }, 50);
+        }
+    }, {
+        key: 'focus',
+        value: function focus(el) {
+            // The programming area scrolls with transforms; the browser must not scroll it too
+            el.focus({
+                preventScroll: true
+            });
+        }
+    }, {
+        key: 'busy',
+        value: function busy() {
+            return _ScratchJr2.default.onHold || !!_Events2.default.dragcanvas;
+        }
+
+        //////////////////////////////////////////
+        // Names, roles and tab stops
+        //////////////////////////////////////////
+
+    }, {
+        key: 'tabs',
+        value: function tabs() {
+            var res = [];
+            var sel = (0, _lib.gn)('selectors');
+            for (var i = 0; i < sel.childElementCount; i++) {
+                if (sel.childNodes[i].index != undefined) {
+                    res.push(sel.childNodes[i]);
+                }
+            }
+            return res;
+        }
+    }, {
+        key: 'paletteBlocks',
+        value: function paletteBlocks() {
+            var res = [];
+            var pal = (0, _lib.gn)('palette');
+            for (var i = 0; i < pal.childElementCount; i++) {
+                if (pal.childNodes[i].owner) {
+                    res.push(pal.childNodes[i]);
+                }
+            }
+            return res;
+        }
+    }, {
+        key: 'refreshPalette',
+        value: function refreshPalette() {
+            var tabs = BlockKeyboard.tabs();
+            for (var i = 0; i < tabs.length; i++) {
+                var selected = tabs[i].index == _Palette2.default.numcat;
+                tabs[i].setAttribute('role', 'tab');
+                tabs[i].setAttribute('aria-label', text(categories[tabs[i].index]));
+                tabs[i].setAttribute('aria-selected', selected ? 'true' : 'false');
+                tabs[i].setAttribute('tabindex', selected ? '0' : '-1');
+            }
+            (0, _lib.gn)('palette').setAttribute('aria-label', text(categories[_Palette2.default.numcat]));
+            var blocks = BlockKeyboard.paletteBlocks();
+            for (var j = 0; j < blocks.length; j++) {
+                blocks[j].setAttribute('role', 'button');
+                blocks[j].setAttribute('aria-label', describe(blocks[j].owner));
+                blocks[j].setAttribute('tabindex', j == 0 ? '0' : '-1');
+            }
+        }
+    }, {
+        key: 'getActiveScript',
+        value: function getActiveScript() {
+            if (!_ScratchJr2.default.stage || !_ScratchJr2.default.stage.currentPage) {
+                return null;
+            }
+            return _ScratchJr2.default.getActiveScript();
+        }
+
+        // The scripts as saved, strips in the order of Scripts.getEncodableBlocks
+
+    }, {
+        key: 'encode',
+        value: function encode() {
+            var sc = BlockKeyboard.getActiveScript();
+            sc.owner.removeCaret();
+            var tops = sc.owner.getEncodableBlocks();
+            var res = [];
+            for (var i = 0; i < tops.length; i++) {
+                res.push(_Project2.default.encodeStrip(tops[i]));
+            }
+            return res;
+        }
+
+        // Reading order follows the screen: a repeat block shows its arrow and its
+        // number after the blocks inside it
+
+    }, {
+        key: 'collect',
+        value: function collect(first, prefix, parent, script, scripts) {
+            var list = [];
+            for (var b = first; b != null; b = b.next) {
+                if (!b.isCaret) {
+                    list.push(b);
+                }
+            }
+            for (var i = 0; i < list.length; i++) {
+                var path = prefix.concat(i);
+                if (list[i].cShape && list[i].inside) {
+                    BlockKeyboard.collect(list[i].inside, path, list[i], script, scripts);
+                }
+                items.push({
+                    block: list[i],
+                    path: path,
+                    n: i + 1,
+                    count: list.length,
+                    parent: parent,
+                    script: script,
+                    scripts: scripts
+                });
+            }
+        }
+    }, {
+        key: 'find',
+        value: function find(ref) {
+            if (!ref) {
+                return null;
+            }
+            var i;
+            for (i = 0; i < items.length; i++) {
+                if (ref.block && items[i].block == ref.block) {
+                    return items[i];
+                }
+            }
+            for (i = 0; i < items.length; i++) {
+                if (ref.path && (0, _StripEdit.samePath)(items[i].path, ref.path)) {
+                    return items[i];
+                }
+            }
+            return null;
+        }
+    }, {
+        key: 'itemFor',
+        value: function itemFor(div) {
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].block.div == div) {
+                    return items[i];
+                }
+            }
+            return null;
+        }
+    }, {
+        key: 'label',
+        value: function label(item) {
+            var formatting = {
+                BLOCK: describe(item.block),
+                N: item.n,
+                COUNT: item.count
+            };
+            var key = 'KEYBOARD_POSITION';
+            if (item.parent) {
+                key = 'KEYBOARD_POSITION_INSIDE';
+                formatting.PARENT = nameOf(item.parent.blocktype);
+            }
+            var str = text(key, formatting);
+            if (item.scripts > 1) {
+                str += ' ' + text('KEYBOARD_SCRIPT_NUMBER', {
+                    N: item.script,
+                    COUNT: item.scripts
+                });
+            }
+            return str;
+        }
+    }, {
+        key: 'refresh',
+        value: function refresh() {
+            if (!live) {
+                return;
+            }
+            var sc = BlockKeyboard.getActiveScript();
+            if (!sc || sc.id != activeScript) {
+                cursor = null;
+                moving = null;
+                activeScript = sc ? sc.id : null;
+            }
+            items = [];
+            if (sc) {
+                var tops = sc.owner.getEncodableBlocks();
+                var scripts = [];
+                for (var k = 0; k < tops.length; k++) {
+                    scripts.push(_Project2.default.encodeStrip(tops[k]));
+                }
+                var order = (0, _StripEdit.visualOrder)(scripts);
+                for (var n = 0; n < order.length; n++) {
+                    BlockKeyboard.collect(tops[order[n]], [order[n]], null, n + 1, order.length);
+                }
+            }
+            var current = BlockKeyboard.find(cursor);
+            cursor = current ? {
+                block: current.block,
+                path: current.path
+            } : null;
+            var held = moving ? BlockKeyboard.find(moving) : null;
+            for (var i = 0; i < items.length; i++) {
+                var div = items[i].block.div;
+                div.setAttribute('role', 'button');
+                div.setAttribute('aria-roledescription', text('KEYBOARD_BLOCK'));
+                div.setAttribute('aria-label', BlockKeyboard.label(items[i]));
+                div.setAttribute('tabindex', items[i] == (current || items[0]) ? '0' : '-1');
+                if (items[i] == held) {
+                    div.classList.add('kbmoving');
+                    items[i].block.lift();
+                } else if (div.classList.contains('kbmoving')) {
+                    div.classList.remove('kbmoving');
+                    items[i].block.drop();
+                }
+            }
+            var pane = (0, _lib.gn)('scripts');
+            var name = sc ? sc.owner.spr.name : '';
+            pane.setAttribute('aria-label', text(items.length ? 'KEYBOARD_SCRIPTS' : 'KEYBOARD_SCRIPTS_EMPTY', {
+                NAME: name
+            }));
+            // With no block to land on, the area itself is the tab stop
+            if (items.length > 0) {
+                pane.removeAttribute('tabindex');
+            } else {
+                pane.setAttribute('tabindex', '0');
+            }
+            BlockKeyboard.markAnchor();
+        }
+
+        // The block a new block goes after: the one the keyboard was last on, or
+        // the end of the first script
+
+    }, {
+        key: 'anchor',
+        value: function anchor() {
+            var item = BlockKeyboard.find(cursor);
+            if (item) {
+                return item;
+            }
+            for (var i = items.length - 1; i > -1; i--) {
+                if (items[i].script == 1) {
+                    return items[i];
+                }
+            }
+            return null;
+        }
+
+        // While the palette has the focus, show where its blocks will go
+
+    }, {
+        key: 'markAnchor',
+        value: function markAnchor() {
+            var anchor = (0, _lib.gn)('palette').contains(document.activeElement) ? BlockKeyboard.anchor() : null;
+            for (var i = 0; i < items.length; i++) {
+                if (items[i] == anchor) {
+                    items[i].block.div.classList.add('kbanchor');
+                } else {
+                    items[i].block.div.classList.remove('kbanchor');
+                }
+            }
+        }
+    }, {
+        key: 'focusMoved',
+        value: function focusMoved() {
+            var el = document.activeElement;
+            var pane = (0, _lib.gn)('scripts');
+            var key = null;
+            if (_Menu2.default.openMenu && _Menu2.default.openMenu.contains(el)) {
+                key = 'KEYBOARD_HINT_MENU';
+            } else if ((0, _lib.gn)('selectors').contains(el)) {
+                key = 'KEYBOARD_HINT_CATEGORIES';
+            } else if ((0, _lib.gn)('palette').contains(el)) {
+                key = 'KEYBOARD_HINT_PALETTE';
+            } else if (el == pane) {
+                key = 'KEYBOARD_HINT_EMPTY';
+            } else if (pane.contains(el)) {
+                key = BlockKeyboard.editingNumber() ? 'KEYBOARD_HINT_NUMBER' : moving ? 'KEYBOARD_HINT_MOVING' : 'KEYBOARD_HINT_SCRIPT';
+            }
+            hint.textContent = key ? text(key) : '';
+            hint.className = key ? 'kbhint on' : 'kbhint';
+            BlockKeyboard.markAnchor();
+            // A picked up block is dropped where it is when the keyboard leaves it
+            if (moving && !pane.contains(el)) {
+                BlockKeyboard.drop(false);
+            }
+        }
+
+        //////////////////////////////////////////
+        // Categories and palette
+        //////////////////////////////////////////
+
+    }, {
+        key: 'categoryKeyDown',
+        value: function categoryKeyDown(e) {
+            if (BlockKeyboard.busy() || BlockKeyboard.undoKey(e) || hasModifier(e)) {
+                return;
+            }
+            var tabs = BlockKeyboard.tabs();
+            var index = tabs.indexOf(e.target);
+            var n = rowKey(e, index, tabs.length);
+            if (index < 0 || n < 0) {
+                return;
+            }
+            e.preventDefault();
+            if (tabs[n].index != _Palette2.default.numcat) {
+                _ScratchAudio2.default.sndFX('keydown.wav');
+                _Palette2.default.selectCategory(tabs[n].index);
+                BlockKeyboard.refreshPalette();
+            }
+            BlockKeyboard.focus(tabs[n]);
+        }
+    }, {
+        key: 'paletteKeyDown',
+        value: function paletteKeyDown(e) {
+            if (BlockKeyboard.busy() || BlockKeyboard.undoKey(e) || hasModifier(e)) {
+                return;
+            }
+            var blocks = BlockKeyboard.paletteBlocks();
+            var index = blocks.indexOf(e.target);
+            if (index < 0) {
+                return;
+            }
+            if (isKey(e, ['Enter', ' ', 'Spacebar'])) {
+                e.preventDefault();
+                BlockKeyboard.addFromPalette(e.target);
+                return;
+            }
+            var n = rowKey(e, index, blocks.length);
+            if (n < 0) {
+                return;
+            }
+            e.preventDefault();
+            blocks[index].setAttribute('tabindex', '-1');
+            blocks[n].setAttribute('tabindex', '0');
+            BlockKeyboard.focus(blocks[n]);
+        }
+
+        // Same name balloon a tap on the block shows
+
+    }, {
+        key: 'paletteFocusIn',
+        value: function paletteFocusIn(e) {
+            if (e.target.owner && _ScratchJr2.default.getSprite()) {
+                _Palette2.default.closeHelpBalloon();
+                _Palette2.default.showHelp(e, e.target);
+            }
+        }
+    }, {
+        key: 'addFromPalette',
+        value: function addFromPalette(div) {
+            if (!BlockKeyboard.getActiveScript() || !_ScratchJr2.default.getSprite()) {
+                return;
+            }
+            _ScratchJr2.default.unfocus();
+            BlockKeyboard.refresh();
+            var block = div.owner;
+            var kind = kindOf(block.blocktype);
+            var arg = block.getArgValue();
+            if (!arg && arg != 0) {
+                arg = 'null';
+            }
+            var data = [block.blocktype, arg, 0, 0];
+            if (kind == 'loop') {
+                data.push([]);
+            }
+            var scripts = BlockKeyboard.encode();
+            var anchor = BlockKeyboard.anchor();
+            var slot = (0, _StripEdit.slotAfter)(scripts, anchor ? anchor.path : null, kind, kindOf);
+            if (!slot) {
+                _ScratchAudio2.default.sndFX('boing.wav');
+                BlockKeyboard.announce(text('KEYBOARD_ALREADY_ENDS'));
+                return;
+            }
+            BlockKeyboard.rebuild((0, _StripEdit.insertBlock)(scripts, slot, data, (0, _StripEdit.freeSpot)(scripts)));
+            cursor = {
+                path: slot.length == 1 ? [slot[0], 0] : slot
+            };
+            BlockKeyboard.record('add');
+            BlockKeyboard.refresh();
+            _OS2.default.analyticsEvent('editor', 'new_block_' + block.blocktype);
+            _ScratchAudio2.default.sndFX('snap.wav');
+            var added = BlockKeyboard.find(cursor);
+            if (added) {
+                BlockKeyboard.reveal(added.block.div);
+            }
+            BlockKeyboard.announce(text('KEYBOARD_ADDED', {
+                BLOCK: describe(block),
+                WHERE: BlockKeyboard.where(scripts, slot)
+            }));
+        }
+
+        //////////////////////////////////////////
+        // Changing the scripts
+        //////////////////////////////////////////
+
+        // Same rebuild as Undo.redoScripts
+
+    }, {
+        key: 'rebuild',
+        value: function rebuild(scripts) {
+            var sc = BlockKeyboard.getActiveScript();
+            if (!_ScratchJr2.default.runtime.inactive()) {
+                _ScratchJr2.default.stopStrips();
+            }
+            while (sc.childElementCount > 0) {
+                sc.removeChild(sc.childNodes[0]);
+            }
+            sc.owner.flowCaret = null;
+            var list = JSON.parse(JSON.stringify(scripts));
+            escapeWords(list);
+            for (var i = 0; i < list.length; i++) {
+                sc.owner.recreateStrip(list[i]);
+            }
+            _ScriptsPane2.default.scroll.adjustCanvas();
+            _ScriptsPane2.default.scroll.refresh();
+            BlockKeyboard.refresh();
+        }
+    }, {
+        key: 'record',
+        value: function record(name) {
+            var spr = BlockKeyboard.getActiveScript().owner.spr;
+            _Undo2.default.record({
+                action: 'scripts',
+                where: spr.div.parentNode.owner.id,
+                who: spr.id
+            });
+            _ScratchJr2.default.storyStart('BlockKeyboard.' + name);
+        }
+
+        // Names a slot in scripts that do not hold the block yet
+
+    }, {
+        key: 'where',
+        value: function where(scripts, slot) {
+            if (slot.length == 1) {
+                return text('KEYBOARD_WHERE_NEW');
+            }
+            var list = (0, _StripEdit.listAt)(scripts, slot);
+            var i = slot[slot.length - 1];
+            if (i > 0) {
+                return text('KEYBOARD_WHERE_AFTER', {
+                    BLOCK: nameOf(list[i - 1][0])
+                });
+            }
+            if (slot.length > 2) {
+                return text('KEYBOARD_WHERE_INSIDE', {
+                    BLOCK: nameOf((0, _StripEdit.blockAt)(scripts, slot.slice(0, -1))[0])
+                });
+            }
+            return text('KEYBOARD_WHERE_BEFORE', {
+                BLOCK: nameOf(list[0][0])
+            });
+        }
+
+        // Scrolls the programming area when a block is cut off by its edges
+
+    }, {
+        key: 'reveal',
+        value: function reveal(div) {
+            var sc = BlockKeyboard.getActiveScript();
+            var pane = (0, _lib.gn)('scriptscontainer');
+            var at = new WebKitCSSMatrix(window.getComputedStyle(sc).webkitTransform);
+            var margin = 24 * _lib.scaleMultiplier;
+            var left = div.left + at.m41;
+            var top = div.top + at.m42;
+            var right = pane.offsetWidth - left - div.offsetWidth;
+            var bottom = pane.offsetHeight - top - div.offsetHeight - margin; // the key hint sits there
+            var dx = left < 0 ? margin - left : right < 0 ? right - margin : 0;
+            var dy = top < 0 ? margin - top : bottom < 0 ? bottom - margin : 0;
+            if (dx != 0 || dy != 0) {
+                _Events2.default.move3D(sc, dx, dy);
+                _ScriptsPane2.default.scroll.refresh();
+            }
+        }
+    }, {
+        key: 'focusPath',
+        value: function focusPath(path) {
+            var item = BlockKeyboard.find({
+                path: path
+            });
+            if (item) {
+                BlockKeyboard.focus(item.block.div);
+            }
+            return item;
+        }
+
+        // After a block is gone: the block that took its place, the one before it,
+        // the repeat it was in, any block, or the empty area
+
+    }, {
+        key: 'focusNear',
+        value: function focusNear(path) {
+            var last = path[path.length - 1];
+            var tries = [path];
+            if (last > 0) {
+                tries.push(path.slice(0, -1).concat(last - 1));
+            }
+            if (path.length > 2) {
+                tries.push(path.slice(0, -1));
+            }
+            for (var i = 0; i < tries.length; i++) {
+                if (BlockKeyboard.focusPath(tries[i])) {
+                    return;
+                }
+            }
+            BlockKeyboard.focus(items.length ? items[0].block.div : (0, _lib.gn)('scripts'));
+        }
+
+        //////////////////////////////////////////
+        // Scripts
+        //////////////////////////////////////////
+
+    }, {
+        key: 'scriptsFocusIn',
+        value: function scriptsFocusIn(e) {
+            // Focus from the Tab key scrolls the area; it scrolls with transforms only
+            (0, _lib.gn)('scripts').scrollLeft = 0;
+            (0, _lib.gn)('scripts').scrollTop = 0;
+            var item = BlockKeyboard.itemFor(e.target);
+            if (!item) {
+                return;
+            }
+            for (var i = 0; i < items.length; i++) {
+                items[i].block.div.setAttribute('tabindex', items[i] == item ? '0' : '-1');
+            }
+            cursor = {
+                block: item.block,
+                path: item.path
+            };
+            BlockKeyboard.reveal(item.block.div);
+        }
+    }, {
+        key: 'editingNumber',
+        value: function editingNumber() {
+            var arg = _ScratchJr2.default.activeFocus;
+            return !!arg && arg.type == 'blockarg' && !arg.isText();
+        }
+    }, {
+        key: 'scriptsKeyDown',
+        value: function scriptsKeyDown(e) {
+            if (BlockKeyboard.busy()) {
+                return;
+            }
+            if (BlockKeyboard.editingNumber()) {
+                BlockKeyboard.numberKeyDown(e);
+                return;
+            }
+            BlockKeyboard.refresh();
+            var item = BlockKeyboard.itemFor(e.target);
+            if (moving) {
+                if (item) {
+                    BlockKeyboard.movingKeyDown(e);
+                }
+                return;
+            }
+            if (BlockKeyboard.undoKey(e) || !item || hasModifier(e)) {
+                return;
+            }
+            var target = BlockKeyboard.neighbor(item, e.key);
+            if (target) {
+                e.preventDefault();
+                BlockKeyboard.focus(target.block.div);
+                return;
+            }
+            switch (e.key) {
+                case 'Enter':
+                    e.preventDefault();
+                    BlockKeyboard.edit(item, e);
+                    break;
+                case ' ':
+                case 'Spacebar':
+                    e.preventDefault();
+                    BlockKeyboard.pickUp(item);
+                    break;
+                case 'Delete':
+                case 'Backspace':
+                    e.preventDefault();
+                    BlockKeyboard.remove(item);
+                    break;
+                case 'r':
+                case 'R':
+                    _ScriptsPane2.default.runBlock(e, item.block.div);
+                    BlockKeyboard.announce(text('KEYBOARD_RUNNING'));
+                    break;
+                case 'Escape':
+                    if (!_ScratchJr2.default.runtime.inactive()) {
+                        _ScratchJr2.default.stopStripsFromTop(e);
+                        BlockKeyboard.announce(text('KEYBOARD_STOPPED'));
+                    }
+                    break;
+                default:
+                    // Typing a number on a block with a number starts changing it
+                    if (/^[0-9-]$/.test(e.key) && item.block.arg && item.block.arg.argType == 'n') {
+                        BlockKeyboard.edit(item, e);
+                        _ScratchJr2.default.handleKeyDown(e);
+                        BlockKeyboard.announce(item.block.arg.input.textContent);
+                    }
+                    break;
+            }
+        }
+
+        // The block an arrow, Home or End key leads to. Left and right stay in the
+        // script, up and down go to the script above or below.
+
+    }, {
+        key: 'neighbor',
+        value: function neighbor(item, key) {
+            var index = items.indexOf(item);
+            var i;
+            switch (key) {
+                case 'ArrowRight':
+                    return items[index + 1] && items[index + 1].script == item.script ? items[index + 1] : item;
+                case 'ArrowLeft':
+                    return items[index - 1] && items[index - 1].script == item.script ? items[index - 1] : item;
+                case 'ArrowDown':
+                case 'ArrowUp':
+                case 'Home':
+                    var script = item.script + (key == 'ArrowDown' ? 1 : key == 'ArrowUp' ? -1 : 0);
+                    for (i = 0; i < items.length; i++) {
+                        if (items[i].script == script) {
+                            return items[i];
+                        }
+                    }
+                    return item;
+                case 'End':
+                    for (i = items.length - 1; i > -1; i--) {
+                        if (items[i].script == item.script) {
+                            return items[i];
+                        }
+                    }
+            }
+            return null;
+        }
+    }, {
+        key: 'remove',
+        value: function remove(item) {
+            var scripts = BlockKeyboard.encode();
+            var name = describe(item.block);
+            BlockKeyboard.rebuild((0, _StripEdit.removeBlock)(scripts, item.path).scripts);
+            BlockKeyboard.record('remove');
+            _ScratchAudio2.default.sndFX('cut.wav');
+            BlockKeyboard.focusNear(item.path);
+            BlockKeyboard.announce(text('KEYBOARD_REMOVED', {
+                BLOCK: name
+            }));
+        }
+
+        //////////////////////////////////////////
+        // Changing what a block shows
+        //////////////////////////////////////////
+
+    }, {
+        key: 'edit',
+        value: function edit(item, e) {
+            var arg = item.block.arg;
+            var type = arg ? arg.argType : null;
+            if (type == 'm' || type == 'd') {
+                BlockKeyboard.openMenu(item.block, e);
+                return;
+            }
+            if (type != 'n' && type != 't' || !arg.input) {
+                _ScratchAudio2.default.sndFX('boing.wav');
+                BlockKeyboard.announce(text('KEYBOARD_NOTHING_TO_CHANGE'));
+                return;
+            }
+            _ScratchJr2.default.clearSelection();
+            _ScratchJr2.default.blur();
+            if (type == 't') {
+                textBlock = item.block;
+            }
+            _ScratchJr2.default.editArg(e, arg.input);
+            if (type == 'n') {
+                BlockKeyboard.announce(text('KEYBOARD_EDIT_NUMBER'));
+                BlockKeyboard.focusMoved();
+            }
+        }
+
+        // While the number pad is open, ScratchJr.handleKeyDown takes the digits
+
+    }, {
+        key: 'numberKeyDown',
+        value: function numberKeyDown(e) {
+            var arg = _ScratchJr2.default.activeFocus;
+            if (isKey(e, ['Enter', 'Escape', 'Tab'])) {
+                if (e.key == 'Escape') {
+                    arg.setValue(arg.oldvalue);
+                }
+                if (e.key != 'Tab') {
+                    e.preventDefault();
+                }
+                _ScratchJr2.default.editDone();
+                BlockKeyboard.refresh();
+                BlockKeyboard.announce(describe(arg.daddy));
+                BlockKeyboard.focusMoved();
+                return;
+            }
+            if (isKey(e, ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar'])) {
+                e.preventDefault();
+                return;
+            }
+            setTimeout(function () {
+                if (_ScratchJr2.default.activeFocus == arg) {
+                    BlockKeyboard.announce(arg.input.textContent);
+                }
+            }, 0);
+        }
+    }, {
+        key: 'textKeyDown',
+        value: function textKeyDown(e) {
+            if (e.key == 'Escape' && _ScratchJr2.default.activeFocus) {
+                e.target.value = _ScratchJr2.default.activeFocus.oldvalue;
+                e.target.blur();
+            }
+        }
+
+        // The words were typed in the text field; go back to their block
+
+    }, {
+        key: 'textDone',
+        value: function textDone() {
+            var block = textBlock;
+            textBlock = null;
+            if (!block) {
+                return;
+            }
+            setTimeout(function () {
+                BlockKeyboard.refresh();
+                if (BlockKeyboard.itemFor(block.div)) {
+                    BlockKeyboard.focus(block.div);
+                    BlockKeyboard.announce(describe(block));
+                }
+            }, 0);
+        }
+    }, {
+        key: 'openMenu',
+        value: function openMenu(block, e) {
+            var arg = block.arg;
+            arg.pressDropDown(e, arg.closeMenu);
+            var mu = _Menu2.default.openMenu;
+            if (!mu) {
+                return;
+            }
+            var list = JSON.parse(arg.list);
+            var current = 0;
+            mu.setAttribute('role', 'menu');
+            mu.setAttribute('aria-label', nameOf(block.blocktype));
+            for (var i = 0; i < list.length; i++) {
+                var name = choiceName(arg, list[i]);
+                var choice = mu.childNodes[i];
+                choice.setAttribute('role', 'menuitemradio');
+                choice.setAttribute('aria-label', name);
+                choice.setAttribute('aria-checked', name == valueOf(block) ? 'true' : 'false');
+                choice.setAttribute('tabindex', '-1');
+                if (name == valueOf(block)) {
+                    current = i;
+                }
+            }
+            mu.addEventListener('keydown', function (evt) {
+                BlockKeyboard.menuKeyDown(evt, block);
+            });
+            BlockKeyboard.focus(mu.childNodes[current]);
+        }
+    }, {
+        key: 'menuKeyDown',
+        value: function menuKeyDown(e, block) {
+            var mu = _Menu2.default.openMenu;
+            if (!mu) {
+                return;
+            }
+            var count = mu.childElementCount;
+            var index = Array.prototype.indexOf.call(mu.childNodes, document.activeElement);
+            var n = index;
+            e.stopPropagation();
+            switch (e.key) {
+                case 'Enter':
+                case ' ':
+                case 'Spacebar':
+                    if (index < 0) {
+                        return;
+                    }
+                    mu.childNodes[index].onmousedown(e);
+                    break;
+                case 'Escape':
+                case 'Tab':
+                    _Menu2.default.closeMyOpenMenu();
+                    break;
+                case 'ArrowRight':
+                    n = index + 1;
+                    break;
+                case 'ArrowLeft':
+                    n = index - 1;
+                    break;
+                case 'ArrowDown':
+                    n = index + block.arg.numperrow;
+                    break;
+                case 'ArrowUp':
+                    n = index - block.arg.numperrow;
+                    break;
+                case 'Home':
+                    n = 0;
+                    break;
+                case 'End':
+                    n = count - 1;
+                    break;
+                default:
+                    return;
+            }
+            e.preventDefault();
+            if (_Menu2.default.openMenu) {
+                if (n > -1 && n < count) {
+                    BlockKeyboard.focus(mu.childNodes[n]);
+                }
+                return;
+            }
+            BlockKeyboard.refresh();
+            BlockKeyboard.focus(block.div);
+            BlockKeyboard.announce(describe(block));
+        }
+
+        //////////////////////////////////////////
+        // Moving a block
+        //////////////////////////////////////////
+
+    }, {
+        key: 'pickUp',
+        value: function pickUp(item) {
+            var scripts = BlockKeyboard.encode();
+            var removed = (0, _StripEdit.removeBlock)(scripts, item.path);
+            var alone = removed.scripts.length < scripts.length;
+            var home = alone ? [item.path[0]] : item.path;
+            var slots = (0, _StripEdit.slotsFor)(removed.scripts, kindOf(item.block.blocktype), kindOf, alone ? home : [removed.scripts.length]);
+            var index = -1;
+            for (var i = 0; i < slots.length; i++) {
+                if ((0, _StripEdit.samePath)(slots[i], home)) {
+                    index = i;
+                }
+            }
+            if (index < 0) {
+                _ScratchAudio2.default.sndFX('boing.wav');
+                return;
+            }
+            moving = {
+                block: item.block, // until the first move rebuilds the scripts
+                path: item.path,
+                origin: item.path,
+                original: scripts,
+                base: removed.scripts,
+                data: removed.block,
+                slots: slots,
+                index: index,
+                start: index,
+                spot: alone ? [removed.block[2], removed.block[3]] : (0, _StripEdit.freeSpot)(removed.scripts)
+            };
+            _ScratchAudio2.default.sndFX('grab.wav');
+            BlockKeyboard.refresh();
+            BlockKeyboard.focusMoved();
+            BlockKeyboard.announce(text('KEYBOARD_PICKED_UP', {
+                BLOCK: describe(item.block)
+            }));
+        }
+    }, {
+        key: 'movingKeyDown',
+        value: function movingKeyDown(e) {
+            var slots = moving.slots;
+            var index = moving.index;
+            var group = groupOf(slots[index]);
+            var n = index;
+            switch (e.key) {
+                case ' ':
+                case 'Spacebar':
+                case 'Enter':
+                    e.preventDefault();
+                    BlockKeyboard.drop(true);
+                    return;
+                case 'Escape':
+                    e.preventDefault();
+                    BlockKeyboard.putBack();
+                    return;
+                case 'ArrowRight':
+                    n = index + 1;
+                    break;
+                case 'ArrowLeft':
+                    n = index - 1;
+                    break;
+                case 'ArrowDown':
+                    while (n < slots.length && groupOf(slots[n]) == group) {
+                        n++;
+                    }
+                    break;
+                case 'ArrowUp':
+                    while (n > -1 && groupOf(slots[n]) == group) {
+                        n--;
+                    }
+                    while (n > 0 && groupOf(slots[n - 1]) == groupOf(slots[n])) {
+                        n--;
+                    }
+                    break;
+                default:
+                    return;
+            }
+            e.preventDefault();
+            if (n < 0 || n >= slots.length) {
+                _ScratchAudio2.default.sndFX('boing.wav');
+                return;
+            }
+            BlockKeyboard.moveTo(n);
+        }
+    }, {
+        key: 'moveTo',
+        value: function moveTo(index) {
+            var slot = moving.slots[index];
+            moving.index = index;
+            moving.block = null;
+            moving.path = slot.length == 1 ? [slot[0], 0] : slot;
+            BlockKeyboard.rebuild((0, _StripEdit.insertBlock)(moving.base, slot, moving.data, moving.spot));
+            BlockKeyboard.focusPath(moving.path);
+            BlockKeyboard.announce(text('KEYBOARD_MOVED', {
+                BLOCK: nameOf(moving.data[0]),
+                WHERE: BlockKeyboard.where(moving.base, slot)
+            }));
+        }
+    }, {
+        key: 'drop',
+        value: function drop(stay) {
+            var move = moving;
+            moving = null;
+            if (move.index != move.start) {
+                BlockKeyboard.record('move');
+                _ScratchAudio2.default.sndFX('snap.wav');
+            }
+            BlockKeyboard.refresh();
+            BlockKeyboard.announce(text('KEYBOARD_DROPPED', {
+                BLOCK: nameOf(move.data[0]),
+                WHERE: BlockKeyboard.where(move.base, move.slots[move.index])
+            }));
+            if (stay) {
+                BlockKeyboard.focusMoved();
+            }
+        }
+    }, {
+        key: 'putBack',
+        value: function putBack() {
+            var move = moving;
+            moving = null;
+            if (!move.block) {
+                BlockKeyboard.rebuild(move.original);
+            }
+            BlockKeyboard.refresh();
+            BlockKeyboard.focusPath(move.origin);
+            BlockKeyboard.focusMoved();
+            BlockKeyboard.announce(text('KEYBOARD_PUT_BACK', {
+                BLOCK: nameOf(move.data[0])
+            }));
+        }
+
+        //////////////////////////////////////////
+        // Undo and redo
+        //////////////////////////////////////////
+
+        // Ctrl or Cmd with Z undoes; with Shift and Z, or with Y, redoes
+
+    }, {
+        key: 'undoKey',
+        value: function undoKey(e) {
+            var key = e.key.toLowerCase();
+            if (!(e.ctrlKey || e.metaKey) || e.altKey || key != 'z' && key != 'y') {
+                return false;
+            }
+            var redo = key == 'y' || e.shiftKey;
+            var inScripts = (0, _lib.gn)('scripts').contains(document.activeElement);
+            var path = cursor ? cursor.path : [0, 0];
+            if (redo) {
+                _Undo2.default.nextStep(e);
+            } else {
+                _Undo2.default.prevStep(e);
+            }
+            BlockKeyboard.refresh();
+            if (inScripts) {
+                BlockKeyboard.focusNear(path);
+            }
+            BlockKeyboard.announce(text(redo ? 'KEYBOARD_REDO' : 'KEYBOARD_UNDO'));
+            return true;
+        }
+    }]);
+
+    return BlockKeyboard;
+}();
+
+exports.default = BlockKeyboard;
+
+/***/ }),
+
 /***/ "./src/editor/ui/Grid.js":
 /*!*******************************!*\
   !*** ./src/editor/ui/Grid.js ***!
@@ -70293,6 +71812,10 @@ var _Undo = __webpack_require__(/*! ./Undo */ "./src/editor/ui/Undo.js");
 
 var _Undo2 = _interopRequireDefault(_Undo);
 
+var _BlockKeyboard = __webpack_require__(/*! ./BlockKeyboard */ "./src/editor/ui/BlockKeyboard.js");
+
+var _BlockKeyboard2 = _interopRequireDefault(_BlockKeyboard);
+
 var _Events = __webpack_require__(/*! ../../utils/Events */ "./src/utils/Events.js");
 
 var _Events2 = _interopRequireDefault(_Events);
@@ -70352,6 +71875,7 @@ var ScriptsPane = function () {
                 currentsc.owner.scriptsMouseDown(evt);
             };
             scroll.update();
+            _BlockKeyboard2.default.refresh();
         }
     }, {
         key: "runBlock",
@@ -72034,6 +73558,10 @@ var _Undo = __webpack_require__(/*! ./Undo */ "./src/editor/ui/Undo.js");
 
 var _Undo2 = _interopRequireDefault(_Undo);
 
+var _BlockKeyboard = __webpack_require__(/*! ./BlockKeyboard */ "./src/editor/ui/BlockKeyboard.js");
+
+var _BlockKeyboard2 = _interopRequireDefault(_BlockKeyboard);
+
 var _Library = __webpack_require__(/*! ./Library */ "./src/editor/ui/Library.js");
 
 var _Library2 = _interopRequireDefault(_Library);
@@ -72097,6 +73625,7 @@ var UI = function () {
             UI.createFormForText(_lib.frame);
             _ScratchJr2.default.setupKeypad();
             _ScratchJr2.default.setupEditableField();
+            _BlockKeyboard2.default.setup();
             UI.aspectRatioAdjustment();
         }
 
@@ -73403,6 +74932,10 @@ var _UI = __webpack_require__(/*! ./UI */ "./src/editor/ui/UI.js");
 
 var _UI2 = _interopRequireDefault(_UI);
 
+var _BlockKeyboard = __webpack_require__(/*! ./BlockKeyboard */ "./src/editor/ui/BlockKeyboard.js");
+
+var _BlockKeyboard2 = _interopRequireDefault(_BlockKeyboard);
+
 var _ScratchAudio = __webpack_require__(/*! ../../utils/ScratchAudio */ "./src/utils/ScratchAudio.js");
 
 var _ScratchAudio2 = _interopRequireDefault(_ScratchAudio);
@@ -73476,6 +75009,9 @@ var Undo = function () {
             // Project change state is usually tracked by looking if a particular action would record an undo
             // We need slightly more specific behavior for story starters, so storyStarted is unaffected here.
             _ScratchJr2.default.changed = true;
+
+            // The spoken names of the blocks include their values and positions
+            _BlockKeyboard2.default.refresh();
         }
 
         //////////////////////////////////
@@ -91224,6 +92760,16 @@ var Localization = function () {
                 return message.format(formatting);
             }
             return keyOrRawText;
+        }
+
+        // Translate a message whose English text lives in the code; a locale file
+        // overrides it by defining the key
+
+    }, {
+        key: 'localizeWithDefault',
+        value: function localizeWithDefault(key, defaultMessage, formatting) {
+            var message = key in localizationMessages ? localizationMessages[key] : defaultMessage;
+            return new window.IntlMessageFormat(message, currentLocale).format(formatting);
         }
 
         // For sample projects, some fields (sprite names, text on stage, and text in say blocks)
