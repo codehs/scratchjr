@@ -877,9 +877,17 @@ export default class ScratchJr {
     }
 
     static handleKeyDown(evt) {
-        // Match the typed character, not the keyCode: the number pad has its
-        // own keyCodes, and Shift with a digit key types a symbol
-        if (/^[0-9-]$/.test(evt.key)) {
+        // 48 is the keyCode for 0
+        // 57 is the keyCode for 9
+        // For the detail of keyCode of keyboard event
+        // please refer to https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/keyCode#value_of_keycode
+        var typed = (evt.keyCode >= 48 && evt.keyCode <= 57) || evt.key == "-";
+        if (window.keyboardBlocks) {
+            // Match the typed character, not the keyCode: the number pad has its
+            // own keyCodes, and Shift with a digit key types a symbol
+            typed = /^[0-9-]$/.test(evt.key);
+        }
+        if (typed) {
             // if the user input numbers or negative sign
             ScratchJr.fillValueWithKey(evt.key);
             return;

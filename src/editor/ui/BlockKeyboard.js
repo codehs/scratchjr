@@ -284,6 +284,9 @@ export default class BlockKeyboard {
     // Naming every block takes time a drag with the mouse or a finger should not
     // pay for, so the names wait until the drag is over and are set once
     static changed () {
+        if (!live) { // not set up: the page did not turn the keyboard on
+            return;
+        }
         stale = true;
         if (!settleTimer) {
             settleTimer = setTimeout(BlockKeyboard.settleLater, 100);

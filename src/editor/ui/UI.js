@@ -62,7 +62,10 @@ export default class UI {
         UI.createFormForText(frame);
         ScratchJr.setupKeypad();
         ScratchJr.setupEditableField();
-        BlockKeyboard.setup();
+        // Off unless the page that hosts the editor turns it on
+        if (window.keyboardBlocks) {
+            BlockKeyboard.setup();
+        }
         UI.aspectRatioAdjustment();
     }
 
