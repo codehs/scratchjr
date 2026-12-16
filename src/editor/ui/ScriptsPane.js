@@ -3,6 +3,7 @@ import Project from "./Project";
 import Thumbs from "./Thumbs";
 import Palette from "./Palette";
 import Undo from "./Undo";
+import BlockKeyboard from "./BlockKeyboard";
 import Events from "../../utils/Events";
 import Scroll from "./Scroll";
 import Menu from "../blocks/Menu";
@@ -65,6 +66,7 @@ export default class ScriptsPane {
             currentsc.owner.scriptsMouseDown(evt);
         };
         scroll.update();
+        BlockKeyboard.changed();
     }
 
     static runBlock(e, div) {

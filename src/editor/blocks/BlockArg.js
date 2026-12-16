@@ -230,6 +230,7 @@ export default class BlockArg {
     }
 
     addImageMenu (fcn) {
+        this.closeMenu = fcn;
         this.drawChoice(this.daddy.blockicon);
         this.button = this.addPressButton();
         if (!this.daddy.inpalette) {

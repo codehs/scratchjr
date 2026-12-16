@@ -12,6 +12,7 @@ import Grid from "./Grid";
 import Stage from "../engine/Stage";
 import ScriptsPane from "./ScriptsPane";
 import Undo from "./Undo";
+import BlockKeyboard from "./BlockKeyboard";
 import Library from "./Library";
 import OS from "../../tablet/OS";
 import IO from "../../tablet/IO";
@@ -61,6 +62,10 @@ export default class UI {
         UI.createFormForText(frame);
         ScratchJr.setupKeypad();
         ScratchJr.setupEditableField();
+        // Off unless the page that hosts the editor turns it on
+        if (window.keyboardBlocks) {
+            BlockKeyboard.setup();
+        }
         UI.aspectRatioAdjustment();
     }
 

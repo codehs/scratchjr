@@ -142,6 +142,13 @@ export default class Localization {
         return keyOrRawText;
     }
 
+    // Translate a message whose English text lives in the code; a locale file
+    // overrides it by defining the key
+    static localizeWithDefault (key, defaultMessage, formatting) {
+        var message = (key in localizationMessages) ? localizationMessages[key] : defaultMessage;
+        return new window.IntlMessageFormat(message, currentLocale).format(formatting);
+    }
+
     // For sample projects, some fields (sprite names, text on stage, and text in say blocks)
     // may have a special prefix to indicate that it should be replaced with a localized value.
     // E.g., we might have some text on the stage that says "Touch me" in English. This gets translated.
