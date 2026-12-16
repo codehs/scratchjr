@@ -26,6 +26,7 @@ let strings = {
     KEYBOARD_BLOCK: 'block',
     KEYBOARD_TEXT_FIELD: 'Words for the block',
     KEYBOARD_PLAY_SOUND: 'Play Sound',
+    KEYBOARD_RECORD_SOUND: 'Record a sound',
     KEYBOARD_VALUE: '{BLOCK}, {VALUE}',
     KEYBOARD_POSITION: '{BLOCK}. Block {N} of {COUNT}.',
     KEYBOARD_POSITION_INSIDE: '{BLOCK}. Block {N} of {COUNT} inside {PARENT}.',
@@ -355,7 +356,8 @@ export default class BlockKeyboard {
         var res = [];
         var pal = gn('palette');
         for (var i = 0; i < pal.childElementCount; i++) {
-            if (pal.childNodes[i].owner) {
+            // Blocks, and the microphone that opens the sound recorder
+            if (pal.childNodes[i].owner || (pal.childNodes[i].onmousedown == Palette.recordSound)) {
                 res.push(pal.childNodes[i]);
             }
         }
@@ -376,7 +378,12 @@ export default class BlockKeyboard {
         var stop = Math.max(blocks.indexOf(document.activeElement), 0);
         for (var j = 0; j < blocks.length; j++) {
             blocks[j].setAttribute('role', 'button');
-            blocks[j].setAttribute('aria-label', describe(blocks[j].owner));
+            if (blocks[j].owner) {
+                blocks[j].setAttribute('aria-label', describe(blocks[j].owner));
+            } else {
+                blocks[j].setAttribute('aria-label', text('KEYBOARD_RECORD_SOUND'));
+                blocks[j].setAttribute('data-record', '');
+            }
             blocks[j].setAttribute('tabindex', (j == stop) ? '0' : '-1');
         }
     }
@@ -622,7 +629,11 @@ export default class BlockKeyboard {
         }
         if (isKey(e, ['Enter', ' ', 'Spacebar'])) {
             e.preventDefault();
-            BlockKeyboard.addFromPalette(e.target);
+            if (e.target.owner) {
+                BlockKeyboard.addFromPalette(e.target);
+            } else {
+                Palette.recordSound(e);
+            }
             return;
         }
         var n = rowKey(e, index, blocks.length);

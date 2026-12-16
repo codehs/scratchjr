@@ -1218,3 +1218,30 @@ p.textsprite {
 .kbhint.on {
     display: block;
 }
+
+/* Keyboard access to the rest of the editor (EditorKeyboard.js, PaintKeyboard.js) */
+
+[data-kb]:focus,
+#stage:focus,
+#maincanvas:focus {
+    outline: none;
+}
+
+[data-kb]:focus-visible {
+    outline: ${3 * scaleMultiplier}px solid #1B2A34;
+    outline-offset: ${2 * scaleMultiplier}px;
+    box-shadow: 0 0 0 ${6 * scaleMultiplier}px #ffffff;
+}
+
+#stage:focus-visible,
+#maincanvas:focus-visible {
+    outline: ${4 * scaleMultiplier}px solid #1B2A34;
+    outline-offset: ${2 * scaleMultiplier}px;
+}
+
+/* The character and page lists clip what is drawn outside them */
+#spritecc [data-kb]:focus-visible,
+#pagecc [data-kb]:focus-visible {
+    outline-offset: ${-4 * scaleMultiplier}px;
+    box-shadow: none;
+}
