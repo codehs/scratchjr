@@ -83,7 +83,15 @@ let region = null; // the list the keyboard was last in, to put the focus back a
 let pageFocus = null; // the page thumbnail the keyboard was last on
 let moveTimer = undefined;
 let returnTo = null; // what gets the focus back when the library or the recorder closes
-let followFrom = null; // the selected character when the library closed, while a new one is coming
+let followFrom = null;
+let lastInput = 'pointer'; // 'keyboard' once a key is pressed, 'pointer' once a mouse or finger presses
+let pointerDown = false; // the selected character when the library closed, while a new one is coming
+
+// True when the student is using the keys. The focus only moves by itself for them,
+// so a mouse or touch student never sees a focus ring or has keys act on a button.
+export function byKeys () {
+    return lastInput == 'keyboard';
+}
 
 export function text (key, formatting) {
     return Localization.localizeWithDefault(key, strings[key] || key, formatting);
@@ -250,6 +258,33 @@ export default class EditorKeyboard {
         live = newHTML('div', 'kbonly', document.body);
         live.setAttribute('role', 'status');
 
+        ['pointerdown', 'mousedown', 'touchstart'].forEach(function (type) {
+            document.addEventListener(type, function (e) {
+                // press() sends mouse events too; only a real mouse or finger counts
+                if (e.isTrusted) {
+                    pointerDown = true;
+                    lastInput = 'pointer';
+                }
+            }, true);
+        });
+        ['pointerup', 'mouseup', 'touchend', 'touchcancel'].forEach(function (type) {
+            document.addEventListener(type, function (e) {
+                if (e.isTrusted) {
+                    pointerDown = false;
+                }
+            }, true);
+        });
+        document.addEventListener('keydown', function () {
+            lastInput = 'keyboard';
+        }, true);
+        // These elements could not take the focus before; a click or tap on them
+        // leaves it where a click on them always did
+        document.addEventListener('focusin', function (e) {
+            if (pointerDown && e.target.hasAttribute && e.target.hasAttribute('data-kb')) {
+                e.target.blur();
+            }
+        }, true);
+
         EditorKeyboard.topBar();
         EditorKeyboard.setupCharacters();
         EditorKeyboard.setupPages();
@@ -277,7 +312,8 @@ export default class EditorKeyboard {
     }
 
     static anywhereKeyDown (e) {
-        if ((e.key == 'Escape') && ScratchJr.inFullscreen) {
+        var el = document.activeElement;
+        if ((e.key == 'Escape') && ScratchJr.inFullscreen && el && el.hasAttribute('data-kb')) {
             e.preventDefault();
             ScratchJr.quitFullScreen(fakeEvent(gn('full')));
             gn('full').focus();
@@ -453,7 +489,7 @@ export default class EditorKeyboard {
             return;
         }
         // A rebuilt list loses the focus; give it back
-        if ((region == 'characters') && stop && !gn('spritecc').contains(document.activeElement) &&
+        if (byKeys() && (region == 'characters') && stop && !gn('spritecc').contains(document.activeElement) &&
             ((document.activeElement == document.body) || !document.activeElement)) {
             stop.focus();
         }
@@ -567,7 +603,7 @@ export default class EditorKeyboard {
             stop.setAttribute('tabindex', '0');
         }
         button(gn('emptypage'), 'KEYBOARD_ADD_PAGE');
-        if ((region == 'pages') && stop && !gn('pagecc').contains(document.activeElement)) {
+        if (byKeys() && (region == 'pages') && stop && !gn('pagecc').contains(document.activeElement)) {
             stop.focus();
         }
     }
@@ -795,7 +831,9 @@ export default class EditorKeyboard {
         }
         if (!lib.kbWasOpen && stop) {
             lib.kbWasOpen = true;
-            stop.focus();
+            if (byKeys()) {
+                stop.focus();
+            }
         }
     }
 
@@ -887,6 +925,9 @@ export default class EditorKeyboard {
         }
         var back = returnTo;
         returnTo = null;
+        if (!byKeys()) {
+            return;
+        }
         // The editor is shown again a moment after the paint editor closes. A character
         // painted from the list or added from the library is the one selected now.
         setTimeout(function () {
@@ -971,7 +1012,9 @@ export default class EditorKeyboard {
         if (open && !dialog.kbOpen) {
             dialog.kbOpen = true;
             returnTo = document.activeElement;
-            gn('id_record').focus();
+            if (byKeys()) {
+                gn('id_record').focus();
+            }
         } else if (!open && dialog.kbOpen) {
             dialog.kbOpen = false;
             var back = returnTo;
@@ -979,6 +1022,9 @@ export default class EditorKeyboard {
             announce(text('KEYBOARD_RECORDER_CLOSED'));
             // The palette is redrawn with the new sound; go back to it
             setTimeout(function () {
+                if (!byKeys()) {
+                    return;
+                }
                 var mic = gn('palette').querySelector('[data-record]');
                 var target = (back && back.offsetParent) ? back : mic;
                 if (target) {

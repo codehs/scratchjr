@@ -15,7 +15,7 @@ import SVG2Canvas from '../utils/SVG2Canvas';
 import Camera from './Camera';
 import ScratchAudio from '../utils/ScratchAudio';
 import {gn} from '../utils/lib';
-import {text, addStrings, announce, press, fakeEvent, button, name, help, hint,
+import {byKeys, text, addStrings, announce, press, fakeEvent, button, name, help, hint,
     isActivate, hasModifier, rowKey, trapTab} from '../editor/ui/EditorKeyboard';
 
 function addPaintStrings () {
@@ -245,6 +245,9 @@ export default class PaintKeyboard {
         chosen = null;
         PaintKeyboard.updateStates();
         setTimeout(function () {
+            if (!byKeys()) {
+                return;
+            }
             var tool = gn('paintframe').querySelector('.tool[key][aria-pressed="true"]');
             (tool || gn('donecheck')).focus();
             announce(text('KEYBOARD_PAINT_OPENED'));
@@ -625,6 +628,8 @@ export default class PaintKeyboard {
                 trapTab(e, gn('backdrop'));
             }
         });
-        gn('capture').focus();
+        if (byKeys()) {
+            gn('capture').focus();
+        }
     }
 }
