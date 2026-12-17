@@ -82,6 +82,11 @@ export default class PaintAction {
         return dragGroup;
     }
 
+    // The keyboard (PaintKeyboard) chooses the shape to work on without a pointer
+    static set currentShape (shape) {
+        currentShape = shape;
+    }
+
     static mouseDown (evt) {
         target = undefined;
         if (!gn('layer1')) {
@@ -751,6 +756,10 @@ export default class PaintAction {
         if (!currentShape) {
             return;
         }
+        PaintAction.cutShape();
+    }
+
+    static cutShape () {
         ScratchAudio.sndFX('cut.wav');
         var mtimage = SVGImage.getImage(currentShape);
         var p = currentShape.parentNode;

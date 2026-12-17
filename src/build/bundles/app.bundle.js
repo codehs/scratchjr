@@ -66828,6 +66828,7 @@ var strings = {
     KEYBOARD_BLOCK: 'block',
     KEYBOARD_TEXT_FIELD: 'Words for the block',
     KEYBOARD_PLAY_SOUND: 'Play Sound',
+    KEYBOARD_RECORD_SOUND: 'Record a sound',
     KEYBOARD_VALUE: '{BLOCK}, {VALUE}',
     KEYBOARD_POSITION: '{BLOCK}. Block {N} of {COUNT}.',
     KEYBOARD_POSITION_INSIDE: '{BLOCK}. Block {N} of {COUNT} inside {PARENT}.',
@@ -67174,7 +67175,8 @@ var BlockKeyboard = function () {
             var res = [];
             var pal = (0, _lib.gn)('palette');
             for (var i = 0; i < pal.childElementCount; i++) {
-                if (pal.childNodes[i].owner) {
+                // Blocks, and the microphone that opens the sound recorder
+                if (pal.childNodes[i].owner || pal.childNodes[i].onmousedown == _Palette2.default.recordSound) {
                     res.push(pal.childNodes[i]);
                 }
             }
@@ -67196,7 +67198,12 @@ var BlockKeyboard = function () {
             var stop = Math.max(blocks.indexOf(document.activeElement), 0);
             for (var j = 0; j < blocks.length; j++) {
                 blocks[j].setAttribute('role', 'button');
-                blocks[j].setAttribute('aria-label', describe(blocks[j].owner));
+                if (blocks[j].owner) {
+                    blocks[j].setAttribute('aria-label', describe(blocks[j].owner));
+                } else {
+                    blocks[j].setAttribute('aria-label', text('KEYBOARD_RECORD_SOUND'));
+                    blocks[j].setAttribute('data-record', '');
+                }
                 blocks[j].setAttribute('tabindex', j == stop ? '0' : '-1');
             }
         }
@@ -67462,7 +67469,11 @@ var BlockKeyboard = function () {
             }
             if (isKey(e, ['Enter', ' ', 'Spacebar'])) {
                 e.preventDefault();
-                BlockKeyboard.addFromPalette(e.target);
+                if (e.target.owner) {
+                    BlockKeyboard.addFromPalette(e.target);
+                } else {
+                    _Palette2.default.recordSound(e);
+                }
                 return;
             }
             var n = rowKey(e, index, blocks.length);
@@ -68161,6 +68172,1163 @@ exports.default = BlockKeyboard;
 
 /***/ }),
 
+/***/ "./src/editor/ui/EditorKeyboard.js":
+/*!*****************************************!*\
+  !*** ./src/editor/ui/EditorKeyboard.js ***!
+  \*****************************************/
+/*! no static exports found */
+/***/ (function(module, exports, __webpack_require__) {
+
+"use strict";
+
+
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+
+var _createClass = function () { function defineProperties(target, props) { for (var i = 0; i < props.length; i++) { var descriptor = props[i]; descriptor.enumerable = descriptor.enumerable || false; descriptor.configurable = true; if ("value" in descriptor) descriptor.writable = true; Object.defineProperty(target, descriptor.key, descriptor); } } return function (Constructor, protoProps, staticProps) { if (protoProps) defineProperties(Constructor.prototype, protoProps); if (staticProps) defineProperties(Constructor, staticProps); return Constructor; }; }(); //////////////////////////////////////////////////
+//  Keyboard and screen reader access to the rest of the editor: the top bar,
+//  the character and page lists, the stage, the library and the sound recorder.
+//  BlockKeyboard covers the blocks and PaintKeyboard the paint editor.
+//////////////////////////////////////////////////
+
+exports.byKeys = byKeys;
+exports.text = text;
+exports.addStrings = addStrings;
+exports.announce = announce;
+exports.press = press;
+exports.fakeEvent = fakeEvent;
+exports.isActivate = isActivate;
+exports.hasModifier = hasModifier;
+exports.rowKey = rowKey;
+exports.byKeyboard = byKeyboard;
+exports.name = name;
+exports.button = button;
+exports.help = help;
+exports.hint = hint;
+exports.trapTab = trapTab;
+
+var _ScratchJr = __webpack_require__(/*! ../ScratchJr */ "./src/editor/ScratchJr.js");
+
+var _ScratchJr2 = _interopRequireDefault(_ScratchJr);
+
+var _Grid = __webpack_require__(/*! ./Grid */ "./src/editor/ui/Grid.js");
+
+var _Grid2 = _interopRequireDefault(_Grid);
+
+var _Library = __webpack_require__(/*! ./Library */ "./src/editor/ui/Library.js");
+
+var _Library2 = _interopRequireDefault(_Library);
+
+var _Palette = __webpack_require__(/*! ./Palette */ "./src/editor/ui/Palette.js");
+
+var _Palette2 = _interopRequireDefault(_Palette);
+
+var _Thumbs = __webpack_require__(/*! ./Thumbs */ "./src/editor/ui/Thumbs.js");
+
+var _Thumbs2 = _interopRequireDefault(_Thumbs);
+
+var _UI = __webpack_require__(/*! ./UI */ "./src/editor/ui/UI.js");
+
+var _UI2 = _interopRequireDefault(_UI);
+
+var _Undo = __webpack_require__(/*! ./Undo */ "./src/editor/ui/Undo.js");
+
+var _Undo2 = _interopRequireDefault(_Undo);
+
+var _PaintKeyboard = __webpack_require__(/*! ../../painteditor/PaintKeyboard */ "./src/painteditor/PaintKeyboard.js");
+
+var _PaintKeyboard2 = _interopRequireDefault(_PaintKeyboard);
+
+var _Localization = __webpack_require__(/*! ../../utils/Localization */ "./src/utils/Localization.js");
+
+var _Localization2 = _interopRequireDefault(_Localization);
+
+var _ScratchAudio = __webpack_require__(/*! ../../utils/ScratchAudio */ "./src/utils/ScratchAudio.js");
+
+var _ScratchAudio2 = _interopRequireDefault(_ScratchAudio);
+
+var _lib = __webpack_require__(/*! ../../utils/lib */ "./src/utils/lib.js");
+
+function _interopRequireDefault(obj) { return obj && obj.__esModule ? obj : { default: obj }; }
+
+function _classCallCheck(instance, Constructor) { if (!(instance instanceof Constructor)) { throw new TypeError("Cannot call a class as a function"); } }
+
+// English text, used when the locale file has no entry for the key
+var strings = {
+    KEYBOARD_HOME: 'Home',
+    KEYBOARD_FULL_SCREEN: 'Full screen',
+    KEYBOARD_LEAVE_FULL_SCREEN: 'Leave full screen',
+    KEYBOARD_FULL_SCREEN_ON: 'Full screen. Press Escape to leave.',
+    KEYBOARD_GRID: 'Grid',
+    KEYBOARD_CHANGE_BACKGROUND: 'Choose a background',
+    KEYBOARD_ADD_TEXT: 'Add words to the stage',
+    KEYBOARD_RESET: 'Reset characters',
+    KEYBOARD_GREEN_FLAG: 'Green flag',
+    KEYBOARD_STOP: 'Stop',
+    KEYBOARD_STARTED: 'Started the green flag scripts.',
+    KEYBOARD_STOPPED: 'Stopped.',
+    KEYBOARD_SAVE: 'Save',
+    KEYBOARD_PROJECT_INFO: 'Project information',
+    KEYBOARD_DONE: 'Done',
+    KEYBOARD_UNDO: 'Undo',
+    KEYBOARD_REDO: 'Redo',
+    KEYBOARD_NEXT_PAGE: 'Next page',
+    KEYBOARD_PREVIOUS_PAGE: 'Previous page',
+    KEYBOARD_CHARACTERS: 'Characters',
+    KEYBOARD_ADD_CHARACTER: 'Add a character',
+    KEYBOARD_HELP_CHARACTERS: 'Arrow keys: choose a character. Enter: paint it. Delete: remove it.',
+    KEYBOARD_REMOVED_CHARACTER: 'Removed {NAME}.',
+    KEYBOARD_PAGES: 'Pages',
+    KEYBOARD_PAGE: 'Page {N}',
+    KEYBOARD_ADD_PAGE: 'Add a page',
+    KEYBOARD_HELP_PAGES: 'Arrow keys: choose a page. Enter: go to it. ' + 'Alt with the up or down arrow: move it. Delete: remove it.',
+    KEYBOARD_ON_PAGE: 'Page {N} of {COUNT}.',
+    KEYBOARD_PAGE_MOVED: 'Moved to page {N}.',
+    KEYBOARD_PAGE_REMOVED: 'Removed page {N}.',
+    KEYBOARD_STAGE: 'Stage, page {N}. {NAME} is selected.',
+    KEYBOARD_STAGE_EMPTY: 'Stage, page {N}. No character is selected.',
+    KEYBOARD_HELP_STAGE: 'Arrow keys: move the selected character one square. ' + 'Shift with arrow keys: move it a little. Enter: tap it.',
+    KEYBOARD_HINT_STAGE: 'Arrow keys: move the character \xB7 Shift+arrows: a little \xB7 Enter: tap it',
+    KEYBOARD_STAGE_POSITION: '{NAME}, column {X}, row {Y}.',
+    KEYBOARD_NO_CHARACTER: 'No character is selected.',
+    KEYBOARD_LIBRARY_CHARACTERS: 'Choose a character',
+    KEYBOARD_LIBRARY_BACKGROUNDS: 'Choose a background',
+    KEYBOARD_HELP_LIBRARY: 'Arrow keys: look through them. Enter: choose one. Enter again: add it. ' + 'Escape: cancel.',
+    KEYBOARD_LIBRARY_ITEM: 'Choice {N}',
+    KEYBOARD_PAINT_NEW: 'Paint',
+    KEYBOARD_OK: 'OK',
+    KEYBOARD_CANCEL: 'Cancel',
+    KEYBOARD_RECORDER: 'Sound recorder',
+    KEYBOARD_RECORD_SOUND: 'Record a sound',
+    KEYBOARD_RECORD: 'Record',
+    KEYBOARD_STOP_SOUND: 'Stop',
+    KEYBOARD_PLAY: 'Play',
+    KEYBOARD_SAVE_SOUND: 'Save the sound',
+    KEYBOARD_RECORDING: 'Recording.',
+    KEYBOARD_RECORDING_STOPPED: 'Recording stopped. Press Play to hear it, or Save the sound.',
+    KEYBOARD_PLAYING: 'Playing.',
+    KEYBOARD_PLAYING_DONE: 'Done playing.',
+    KEYBOARD_RECORDER_CLOSED: 'Closed the sound recorder.'
+};
+
+var live = undefined; // spoken messages, outside the editor frame so they work over the library and the paint editor
+var announceTimer = undefined;
+var region = null; // the list the keyboard was last in, to put the focus back after it is rebuilt
+var pageFocus = null; // the page thumbnail the keyboard was last on
+var moveTimer = undefined;
+var returnTo = null; // what gets the focus back when the library or the recorder closes
+var followFrom = null;
+var lastInput = 'pointer'; // 'keyboard' once a key is pressed, 'pointer' once a mouse or finger presses
+var pointerDown = false; // the selected character when the library closed, while a new one is coming
+
+// True when the student is using the keys. The focus only moves by itself for them,
+// so a mouse or touch student never sees a focus ring or has keys act on a button.
+function byKeys() {
+    return lastInput == 'keyboard';
+}
+
+function text(key, formatting) {
+    return _Localization2.default.localizeWithDefault(key, strings[key] || key, formatting);
+}
+
+function addStrings(more) {
+    for (var key in more) {
+        strings[key] = more[key];
+    }
+}
+
+function announce(str) {
+    clearTimeout(announceTimer);
+    live.textContent = '';
+    announceTimer = setTimeout(function () {
+        live.textContent = str;
+    }, 50);
+}
+
+// Does what a click or a tap does: the same events, at the middle of the element
+function press(el) {
+    var box = el.getBoundingClientRect();
+    var x = box.left + box.width / 2;
+    var y = box.top + box.height / 2;
+    ['mousedown', 'mouseup', 'click'].forEach(function (type) {
+        el.dispatchEvent(new MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            clientX: x,
+            clientY: y,
+            button: 0
+        }));
+    });
+}
+
+// Stands in for a mouse event where a handler only needs to stop one
+function fakeEvent(el) {
+    return {
+        target: el,
+        preventDefault: function preventDefault() {},
+        stopPropagation: function stopPropagation() {}
+    };
+}
+
+function isActivate(e) {
+    return !e.repeat && (e.key == 'Enter' || e.key == ' ' || e.key == 'Spacebar');
+}
+
+function hasModifier(e) {
+    return e.altKey || e.ctrlKey || e.metaKey;
+}
+
+// Where an arrow, Home or End key leads in a row of count things, or -1 for other keys
+function rowKey(e, index, count) {
+    switch (e.key) {
+        case 'ArrowRight':
+        case 'ArrowDown':
+            return Math.min(index + 1, count - 1);
+        case 'ArrowLeft':
+        case 'ArrowUp':
+            return Math.max(index - 1, 0);
+        case 'Home':
+            return 0;
+        case 'End':
+            return count - 1;
+    }
+    return -1;
+}
+
+// True when the focus got there from the keyboard, not from a click or a tap
+function byKeyboard(el) {
+    try {
+        return el.matches(':focus-visible');
+    } catch (e) {
+        return true; // browsers without :focus-visible
+    }
+}
+
+// A focusable element with a name; data-kb gives it the keyboard focus ring.
+// The class attribute is left alone: the editor rewrites it to show state.
+function name(el, role, label) {
+    el.setAttribute('role', role);
+    el.setAttribute('aria-label', label);
+    el.setAttribute('data-kb', '');
+    if (!el.hasAttribute('tabindex')) {
+        el.setAttribute('tabindex', '0');
+    }
+}
+
+// A button that Enter and Space press; act defaults to a click
+function button(el, key, act) {
+    if (!el) {
+        return;
+    }
+    name(el, 'button', text(key));
+    if (el.kbButton) {
+        return;
+    }
+    el.kbButton = true;
+    el.addEventListener('keydown', function (e) {
+        if (!isActivate(e) || hasModifier(e)) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        (act || press)(el, e);
+    });
+}
+
+// Text read by a screen reader with the element it describes
+function help(el, key) {
+    var id = (el.id || 'kb' + Math.floor(Math.random() * 1e9)) + 'help';
+    var div = (0, _lib.gn)(id) || (0, _lib.newHTML)('div', 'kbonly', document.body);
+    div.setAttribute('id', id);
+    div.textContent = text(key);
+    el.setAttribute('aria-describedby', id);
+}
+
+// The keys that work, shown while the element has keyboard focus
+function hint(el, parent, key) {
+    var div = (0, _lib.newHTML)('div', 'kbhint', parent);
+    div.setAttribute('aria-hidden', 'true');
+    div.textContent = text(key);
+    el.addEventListener('focus', function () {
+        div.className = byKeyboard(el) ? 'kbhint on' : 'kbhint';
+    });
+    el.addEventListener('blur', function () {
+        div.className = 'kbhint';
+    });
+    return div;
+}
+
+// Keeps Tab inside a dialog
+function trapTab(e, dialog) {
+    if (e.key != 'Tab') {
+        return;
+    }
+    var list = Array.prototype.filter.call(dialog.querySelectorAll('[tabindex="0"], input'), function (el) {
+        return el.offsetParent && el.style.visibility != 'hidden' && !el.closest('[aria-hidden="true"]');
+    });
+    if (list.length == 0) {
+        return;
+    }
+    var i = list.indexOf(document.activeElement);
+    var n = e.shiftKey ? i <= 0 ? list.length - 1 : i - 1 : (i + 1) % list.length;
+    e.preventDefault();
+    list[n].focus();
+}
+
+// The current character; none before the project has a page
+function currentSprite() {
+    return _ScratchJr2.default.stage.currentPage ? _ScratchJr2.default.getSprite() : undefined;
+}
+
+function watch(el, fcn, options) {
+    if (el) {
+        new MutationObserver(fcn).observe(el, options);
+    }
+}
+
+var EditorKeyboard = function () {
+    function EditorKeyboard() {
+        _classCallCheck(this, EditorKeyboard);
+    }
+
+    _createClass(EditorKeyboard, null, [{
+        key: 'setup',
+        value: function setup() {
+            live = (0, _lib.newHTML)('div', 'kbonly', document.body);
+            live.setAttribute('role', 'status');
+
+            ['pointerdown', 'mousedown', 'touchstart'].forEach(function (type) {
+                document.addEventListener(type, function (e) {
+                    // press() sends mouse events too; only a real mouse or finger counts
+                    if (e.isTrusted) {
+                        pointerDown = true;
+                        lastInput = 'pointer';
+                    }
+                }, true);
+            });
+            ['pointerup', 'mouseup', 'touchend', 'touchcancel'].forEach(function (type) {
+                document.addEventListener(type, function (e) {
+                    if (e.isTrusted) {
+                        pointerDown = false;
+                    }
+                }, true);
+            });
+            document.addEventListener('keydown', function () {
+                lastInput = 'keyboard';
+            }, true);
+            // These elements could not take the focus before; a click or tap on them
+            // leaves it where a click on them always did
+            document.addEventListener('focusin', function (e) {
+                if (pointerDown && e.target.hasAttribute && e.target.hasAttribute('data-kb')) {
+                    e.target.blur();
+                }
+            }, true);
+
+            EditorKeyboard.topBar();
+            EditorKeyboard.setupCharacters();
+            EditorKeyboard.setupPages();
+            EditorKeyboard.setupStage();
+            EditorKeyboard.setupLibrary();
+            EditorKeyboard.setupRecorder();
+
+            document.addEventListener('focusin', function (e) {
+                if ((0, _lib.gn)('spritecc').contains(e.target)) {
+                    region = 'characters';
+                } else if ((0, _lib.gn)('pagecc').contains(e.target)) {
+                    region = 'pages';
+                    pageFocus = e.target.owner || null;
+                } else {
+                    region = null;
+                }
+            });
+            document.addEventListener('keydown', EditorKeyboard.anywhereKeyDown);
+
+            // The paint editor is laid out after the project loads, so set it up when it opens
+            watch((0, _lib.gn)('paintframe'), EditorKeyboard.paintChanged, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+        }
+    }, {
+        key: 'anywhereKeyDown',
+        value: function anywhereKeyDown(e) {
+            var el = document.activeElement;
+            if (e.key == 'Escape' && _ScratchJr2.default.inFullscreen && el && el.hasAttribute('data-kb')) {
+                e.preventDefault();
+                _ScratchJr2.default.quitFullScreen(fakeEvent((0, _lib.gn)('full')));
+                (0, _lib.gn)('full').focus();
+                announce(text('KEYBOARD_FULL_SCREEN'));
+            }
+        }
+
+        //////////////////////////////////////////
+        // Top bar and the other buttons
+        //////////////////////////////////////////
+
+    }, {
+        key: 'topBar',
+        value: function topBar() {
+            button((0, _lib.gn)('flip'), 'KEYBOARD_HOME');
+            button((0, _lib.gn)('full'), 'KEYBOARD_FULL_SCREEN', EditorKeyboard.fullScreen);
+            button((0, _lib.gn)('grid'), 'KEYBOARD_GRID');
+            button((0, _lib.gn)('setbkg'), 'KEYBOARD_CHANGE_BACKGROUND', EditorKeyboard.openLibrary);
+            button((0, _lib.gn)('addtext'), 'KEYBOARD_ADD_TEXT');
+            button((0, _lib.gn)('resetall'), 'KEYBOARD_RESET');
+            button((0, _lib.gn)('go'), 'KEYBOARD_GREEN_FLAG', EditorKeyboard.go);
+            button((0, _lib.gn)('save'), 'KEYBOARD_SAVE');
+            button((0, _lib.gn)('projectinfo'), 'KEYBOARD_PROJECT_INFO', EditorKeyboard.openInfo);
+            if ((0, _lib.gn)('infobox')) {
+                var done = (0, _lib.gn)('infobox').querySelector('.paintdone');
+                button(done, 'KEYBOARD_DONE', function () {
+                    press(done);
+                    (0, _lib.gn)('projectinfo').focus();
+                });
+                (0, _lib.gn)('infobox').setAttribute('role', 'dialog');
+                (0, _lib.gn)('infobox').setAttribute('aria-label', text('KEYBOARD_PROJECT_INFO'));
+                // Closed, the box is only faded out; keep Tab and screen readers out of it
+                var infoShown = function infoShown() {
+                    (0, _lib.gn)('infobox').inert = (0, _lib.gn)('infobox').className.indexOf(' in') < 0;
+                };
+                watch((0, _lib.gn)('infobox'), infoShown, {
+                    attributes: true,
+                    attributeFilter: ['class']
+                });
+                infoShown();
+                (0, _lib.gn)('infobox').addEventListener('keydown', function (e) {
+                    if ((0, _lib.gn)('infobox').className.indexOf(' in') > -1) {
+                        trapTab(e, (0, _lib.gn)('infobox'));
+                    }
+                });
+            }
+            button((0, _lib.gn)('id_undo'), 'KEYBOARD_UNDO');
+            button((0, _lib.gn)('id_redo'), 'KEYBOARD_REDO');
+            button(_UI2.default.nextpage, 'KEYBOARD_NEXT_PAGE');
+            button(_UI2.default.prevpage, 'KEYBOARD_PREVIOUS_PAGE');
+            var ids = ['go', 'full', 'grid', 'id_undo', 'id_redo'];
+            for (var i = 0; i < ids.length; i++) {
+                watch((0, _lib.gn)(ids[i]), EditorKeyboard.updateButtons, {
+                    attributes: true,
+                    attributeFilter: ['class']
+                });
+            }
+            watch(_UI2.default.nextpage, EditorKeyboard.updateButtons, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            watch(_UI2.default.prevpage, EditorKeyboard.updateButtons, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            EditorKeyboard.updateButtons();
+        }
+
+        // Names and states that follow the look of the buttons
+
+    }, {
+        key: 'updateButtons',
+        value: function updateButtons() {
+            var go = (0, _lib.gn)('go');
+            var full = (0, _lib.gn)('full');
+            var flag = go.className.indexOf('go on') > -1;
+            go.setAttribute('aria-label', text(flag ? 'KEYBOARD_GREEN_FLAG' : 'KEYBOARD_STOP'));
+            if (full) {
+                full.setAttribute('aria-label', text(_ScratchJr2.default.inFullscreen ? 'KEYBOARD_LEAVE_FULL_SCREEN' : 'KEYBOARD_FULL_SCREEN'));
+            }
+            (0, _lib.gn)('grid').setAttribute('aria-pressed', _Grid2.default.hidden ? 'false' : 'true');
+            ['id_undo', 'id_redo'].forEach(function (id) {
+                var off = (0, _lib.gn)(id).className.indexOf('enable') < 0;
+                (0, _lib.gn)(id).setAttribute('aria-disabled', off ? 'true' : 'false');
+            });
+            [_UI2.default.nextpage, _UI2.default.prevpage].forEach(function (el) {
+                var on = _ScratchJr2.default.inFullscreen && el.className.indexOf(' on') > -1;
+                el.setAttribute('tabindex', on ? '0' : '-1');
+                el.setAttribute('aria-hidden', on ? 'false' : 'true');
+            });
+        }
+    }, {
+        key: 'go',
+        value: function go(el) {
+            var start = _ScratchJr2.default.runtime.inactive();
+            press(el);
+            announce(text(start ? 'KEYBOARD_STARTED' : 'KEYBOARD_STOPPED'));
+        }
+
+        // Entering and leaving full screen moves the buttons, which drops the focus
+
+    }, {
+        key: 'fullScreen',
+        value: function fullScreen(el) {
+            press(el);
+            (0, _lib.gn)('full').focus();
+            EditorKeyboard.updateButtons();
+            if (_ScratchJr2.default.inFullscreen) {
+                announce(text('KEYBOARD_FULL_SCREEN_ON'));
+            }
+        }
+    }, {
+        key: 'openInfo',
+        value: function openInfo(el) {
+            press(el);
+            var box = (0, _lib.gn)('infobox');
+            var field = box.querySelector('input') || box.querySelector('.paintdone');
+            if (field) {
+                setTimeout(function () {
+                    field.focus();
+                }, 50);
+            }
+        }
+
+        //////////////////////////////////////////
+        // Characters
+        //////////////////////////////////////////
+
+    }, {
+        key: 'setupCharacters',
+        value: function setupCharacters() {
+            var cc = (0, _lib.gn)('spritecc');
+            cc.setAttribute('role', 'listbox');
+            cc.setAttribute('aria-label', text('KEYBOARD_CHARACTERS'));
+            help(cc, 'KEYBOARD_HELP_CHARACTERS');
+            // The scrolling box would be a tab stop of its own
+            cc.parentNode.setAttribute('tabindex', '-1');
+            cc.addEventListener('keydown', EditorKeyboard.characterKeyDown);
+            button(document.querySelector('#library .addsprite'), 'KEYBOARD_ADD_CHARACTER', EditorKeyboard.openLibrary);
+            watch(cc, EditorKeyboard.refreshCharacters, {
+                childList: true,
+                subtree: true,
+                characterData: true,
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            EditorKeyboard.refreshCharacters();
+        }
+    }, {
+        key: 'characters',
+        value: function characters() {
+            var cc = (0, _lib.gn)('spritecc');
+            var res = [];
+            for (var i = 0; i < cc.childElementCount; i++) {
+                if (cc.childNodes[i].type == 'spritethumb') {
+                    res.push(cc.childNodes[i]);
+                }
+            }
+            return res;
+        }
+    }, {
+        key: 'refreshCharacters',
+        value: function refreshCharacters() {
+            var list = EditorKeyboard.characters();
+            var current = currentSprite();
+            var stop = null;
+            for (var i = 0; i < list.length; i++) {
+                var th = list[i];
+                var spr = (0, _lib.gn)(th.owner) ? (0, _lib.gn)(th.owner).owner : null;
+                var selected = !!current && th.owner == current.id;
+                name(th, 'option', spr ? spr.name : '');
+                th.setAttribute('aria-selected', selected ? 'true' : 'false');
+                th.setAttribute('tabindex', '-1');
+                if (selected) {
+                    stop = th;
+                }
+            }
+            stop = stop || list[0];
+            if (stop) {
+                stop.setAttribute('tabindex', '0');
+            }
+            if (followFrom != null && stop && stop.getAttribute('aria-selected') == 'true' && stop.owner != followFrom) {
+                followFrom = null;
+                stop.focus();
+                return;
+            }
+            // A rebuilt list loses the focus; give it back
+            if (byKeys() && region == 'characters' && stop && !(0, _lib.gn)('spritecc').contains(document.activeElement) && (document.activeElement == document.body || !document.activeElement)) {
+                stop.focus();
+            }
+        }
+    }, {
+        key: 'characterKeyDown',
+        value: function characterKeyDown(e) {
+            if (_ScratchJr2.default.onHold) {
+                return;
+            }
+            var list = EditorKeyboard.characters();
+            var index = list.indexOf(e.target);
+            if (index < 0) {
+                return;
+            }
+            var th = list[index];
+            var editable = _ScratchJr2.default.isEditable();
+            if (isActivate(e) && editable) {
+                e.preventDefault();
+                EditorKeyboard.select(th);
+                _UI2.default.putInPaintEditor(fakeEvent(th));
+                return;
+            }
+            if ((e.key == 'Delete' || e.key == 'Backspace') && editable) {
+                e.preventDefault();
+                var spr = (0, _lib.gn)(th.owner).owner;
+                _ScratchJr2.default.clearSelection();
+                _ScratchJr2.default.stage.removeSprite(spr);
+                announce(text('KEYBOARD_REMOVED_CHARACTER', {
+                    NAME: spr.name
+                }));
+                var next = EditorKeyboard.characters();
+                (next.length ? next[Math.min(index, next.length - 1)] : document.querySelector('#library .addsprite')).focus();
+                return;
+            }
+            var n = hasModifier(e) ? -1 : rowKey(e, index, list.length);
+            if (n < 0) {
+                return;
+            }
+            e.preventDefault();
+            EditorKeyboard.select(list[n]);
+            list[n].focus();
+        }
+    }, {
+        key: 'select',
+        value: function select(th) {
+            if (currentSprite() && currentSprite().id == th.owner) {
+                return;
+            }
+            _ScratchAudio2.default.sndFX('tap.wav');
+            _ScratchJr2.default.clearSelection();
+            _Thumbs2.default.clickOnSprite(fakeEvent(th), th);
+            _UI2.default.spriteInView((0, _lib.gn)(th.owner).owner);
+        }
+    }, {
+        key: 'openLibrary',
+        value: function openLibrary(el) {
+            returnTo = el;
+            press(el);
+        }
+
+        //////////////////////////////////////////
+        // Pages
+        //////////////////////////////////////////
+
+    }, {
+        key: 'setupPages',
+        value: function setupPages() {
+            var pc = (0, _lib.gn)('pagecc');
+            pc.setAttribute('role', 'listbox');
+            pc.setAttribute('aria-label', text('KEYBOARD_PAGES'));
+            help(pc, 'KEYBOARD_HELP_PAGES');
+            pc.addEventListener('keydown', EditorKeyboard.pageKeyDown);
+            watch(pc, EditorKeyboard.refreshPages, {
+                childList: true,
+                attributes: true,
+                attributeFilter: ['class'],
+                subtree: true
+            });
+            EditorKeyboard.refreshPages();
+        }
+    }, {
+        key: 'pageThumbs',
+        value: function pageThumbs() {
+            var pc = (0, _lib.gn)('pagecc');
+            var res = [];
+            for (var i = 0; i < pc.childElementCount; i++) {
+                if (pc.childNodes[i].type == 'pagethumb') {
+                    res.push(pc.childNodes[i]);
+                }
+            }
+            return res;
+        }
+    }, {
+        key: 'refreshPages',
+        value: function refreshPages() {
+            var list = EditorKeyboard.pageThumbs();
+            var stop = null;
+            var current = null;
+            for (var i = 0; i < list.length; i++) {
+                var th = list[i];
+                var selected = !!_ScratchJr2.default.stage.currentPage && th.owner == _ScratchJr2.default.stage.currentPage.id;
+                name(th, 'option', text('KEYBOARD_PAGE', {
+                    N: i + 1
+                }));
+                th.setAttribute('aria-selected', selected ? 'true' : 'false');
+                th.setAttribute('tabindex', '-1');
+                if (selected) {
+                    current = th;
+                }
+                if (th.owner == pageFocus) {
+                    stop = th;
+                }
+            }
+            stop = stop || current || list[0];
+            if (stop) {
+                stop.setAttribute('tabindex', '0');
+            }
+            button((0, _lib.gn)('emptypage'), 'KEYBOARD_ADD_PAGE');
+            if (byKeys() && region == 'pages' && stop && !(0, _lib.gn)('pagecc').contains(document.activeElement)) {
+                stop.focus();
+            }
+        }
+    }, {
+        key: 'pageKeyDown',
+        value: function pageKeyDown(e) {
+            if (_ScratchJr2.default.onHold) {
+                return;
+            }
+            var list = EditorKeyboard.pageThumbs();
+            var index = list.indexOf(e.target);
+            if (index < 0) {
+                return;
+            }
+            var th = list[index];
+            var editable = _ScratchJr2.default.isEditable();
+            if (isActivate(e)) {
+                e.preventDefault();
+                _ScratchJr2.default.clearSelection();
+                pageFocus = th.owner;
+                _Thumbs2.default.clickOnPage(fakeEvent(th), th.owner);
+                announce(text('KEYBOARD_ON_PAGE', {
+                    N: index + 1,
+                    COUNT: list.length
+                }));
+                return;
+            }
+            if ((e.key == 'Delete' || e.key == 'Backspace') && editable && list.length > 1) {
+                e.preventDefault();
+                _ScratchJr2.default.clearSelection();
+                pageFocus = list[index == 0 ? 1 : index - 1].owner;
+                _ScratchJr2.default.stage.deletePage(th.owner);
+                announce(text('KEYBOARD_PAGE_REMOVED', {
+                    N: index + 1
+                }));
+                return;
+            }
+            if (e.altKey && !e.ctrlKey && !e.metaKey && editable && (e.key == 'ArrowUp' || e.key == 'ArrowDown')) {
+                e.preventDefault();
+                EditorKeyboard.movePage(index, e.key == 'ArrowUp' ? index - 1 : index + 1);
+                return;
+            }
+            var n = hasModifier(e) ? -1 : rowKey(e, index, list.length);
+            if (n < 0) {
+                return;
+            }
+            e.preventDefault();
+            list[index].setAttribute('tabindex', '-1');
+            list[n].setAttribute('tabindex', '0');
+            pageFocus = list[n].owner;
+            list[n].focus();
+        }
+
+        // Same changes as Thumbs.dropPage
+
+    }, {
+        key: 'movePage',
+        value: function movePage(from, to) {
+            var pages = _ScratchJr2.default.stage.pages;
+            if (to < 0 || to >= pages.length) {
+                return;
+            }
+            var page = pages[from];
+            var oldlist = _ScratchJr2.default.stage.getPagesID();
+            _ScratchJr2.default.storyStart('EditorKeyboard.movePage');
+            pages.splice(from, 1);
+            pages.splice(to, 0, page);
+            pageFocus = page.id;
+            _ScratchAudio2.default.sndFX('snap.wav');
+            _Thumbs2.default.updatePages();
+            _ScratchJr2.default.stage.renumberPageBlocks(oldlist);
+            if (_Palette2.default.numcat == 5) {
+                _Palette2.default.selectCategory(5);
+            }
+            _Undo2.default.record({
+                action: 'pageorder',
+                who: page.id,
+                where: page.id
+            });
+            EditorKeyboard.refreshPages();
+            announce(text('KEYBOARD_PAGE_MOVED', {
+                N: to + 1
+            }));
+        }
+
+        //////////////////////////////////////////
+        // Stage
+        //////////////////////////////////////////
+
+    }, {
+        key: 'setupStage',
+        value: function setupStage() {
+            var stage = (0, _lib.gn)('stage');
+            stage.setAttribute('role', 'application');
+            stage.setAttribute('tabindex', '0');
+            stage.setAttribute('data-kb', '');
+            help(stage, 'KEYBOARD_HELP_STAGE');
+            hint(stage, (0, _lib.gn)('stageframe'), 'KEYBOARD_HINT_STAGE');
+            stage.addEventListener('focus', EditorKeyboard.nameStage);
+            stage.addEventListener('keydown', EditorKeyboard.stageKeyDown);
+            EditorKeyboard.nameStage();
+        }
+    }, {
+        key: 'nameStage',
+        value: function nameStage() {
+            var spr = currentSprite();
+            var n = _ScratchJr2.default.stage.currentPage ? _ScratchJr2.default.stage.pages.indexOf(_ScratchJr2.default.stage.currentPage) + 1 : 1;
+            (0, _lib.gn)('stage').setAttribute('aria-label', text(spr ? 'KEYBOARD_STAGE' : 'KEYBOARD_STAGE_EMPTY', {
+                N: n,
+                NAME: spr ? spr.name : ''
+            }));
+        }
+    }, {
+        key: 'stageKeyDown',
+        value: function stageKeyDown(e) {
+            if (_ScratchJr2.default.onHold || e.target != (0, _lib.gn)('stage') || e.altKey || e.ctrlKey || e.metaKey) {
+                return;
+            }
+            var spr = currentSprite();
+            var dirs = {
+                ArrowLeft: [-1, 0],
+                ArrowRight: [1, 0],
+                ArrowUp: [0, -1],
+                ArrowDown: [0, 1]
+            };
+            if (dirs[e.key]) {
+                e.preventDefault();
+                if (!spr) {
+                    announce(text('KEYBOARD_NO_CHARACTER'));
+                    return;
+                }
+                var step = e.shiftKey ? 4 : _Grid2.default.size;
+                EditorKeyboard.moveSprite(spr, dirs[e.key][0] * step, dirs[e.key][1] * step);
+                return;
+            }
+            if (isActivate(e) && spr) {
+                e.preventDefault();
+                _ScratchJr2.default.stage.clickOnSprite(fakeEvent((0, _lib.gn)('stage')), spr);
+            }
+        }
+
+        // Same change as dragging the character on the stage (Stage.mouseMove and Stage.mouseUp)
+
+    }, {
+        key: 'moveSprite',
+        value: function moveSprite(spr, dx, dy) {
+            var delta = _ScratchJr2.default.stage.wrapDelta(spr, {
+                x: dx,
+                y: dy
+            });
+            spr.xcoor += delta.x;
+            spr.ycoor += delta.y;
+            spr.render();
+            _ScratchJr2.default.changed = true;
+            _Grid2.default.updateCursor();
+            // Saving the new home and redrawing the page thumbnails waits for the keys to stop
+            clearTimeout(moveTimer);
+            moveTimer = setTimeout(function () {
+                _ScratchJr2.default.stage.moveElementBy(spr);
+            }, 400);
+            announce(text('KEYBOARD_STAGE_POSITION', {
+                NAME: spr.name,
+                X: Math.round((spr.xcoor + _Grid2.default.size / 2) / _Grid2.default.size),
+                Y: 15 - Math.round((spr.ycoor - _Grid2.default.size / 2) / _Grid2.default.size)
+            }));
+        }
+
+        //////////////////////////////////////////
+        // Library
+        //////////////////////////////////////////
+
+    }, {
+        key: 'setupLibrary',
+        value: function setupLibrary() {
+            var lib = (0, _lib.gn)('libframe');
+            lib.setAttribute('role', 'dialog');
+            var buttons = lib.querySelector('.bkgbuttons');
+            button((0, _lib.gn)('library_paintme'), 'KEYBOARD_PAINT_NEW');
+            button((0, _lib.gn)('okbut'), 'KEYBOARD_OK', EditorKeyboard.closeLibraryWith);
+            button(buttons.querySelector('.cancelicon'), 'KEYBOARD_CANCEL', EditorKeyboard.closeLibraryWith);
+            lib.addEventListener('keydown', EditorKeyboard.libraryKeyDown);
+            watch(lib, EditorKeyboard.libraryChanged, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class']
+            });
+        }
+    }, {
+        key: 'libraryOpen',
+        value: function libraryOpen() {
+            return (0, _lib.gn)('libframe').className.indexOf('appear') > -1 && (0, _lib.gn)('libframe').className.indexOf('disappear') < 0;
+        }
+    }, {
+        key: 'libraryItems',
+        value: function libraryItems() {
+            var area = (0, _lib.gn)('scrollarea');
+            return area ? Array.prototype.slice.call(area.querySelectorAll('.assetbox')) : [];
+        }
+    }, {
+        key: 'libraryChanged',
+        value: function libraryChanged() {
+            var lib = (0, _lib.gn)('libframe');
+            if (!EditorKeyboard.libraryOpen()) {
+                lib.kbWasOpen = false;
+                return;
+            }
+            var costumes = (0, _lib.gn)('okbut').onclick == _Library2.default.closeSpriteSelection;
+            lib.setAttribute('aria-label', text(costumes ? 'KEYBOARD_LIBRARY_CHARACTERS' : 'KEYBOARD_LIBRARY_BACKGROUNDS'));
+            var area = (0, _lib.gn)('scrollarea');
+            if (area && !area.getAttribute('role')) {
+                area.setAttribute('role', 'listbox');
+                area.setAttribute('aria-label', lib.getAttribute('aria-label'));
+                help(area, 'KEYBOARD_HELP_LIBRARY');
+            }
+            var items = EditorKeyboard.libraryItems();
+            var stop = null;
+            for (var i = 0; i < items.length; i++) {
+                var tb = items[i];
+                var selected = tb.className == 'assetbox on';
+                var label = tb.fieldname ? tb.fieldname : text('KEYBOARD_LIBRARY_ITEM', {
+                    N: i + 1
+                });
+                if (tb.getAttribute('aria-label') != label) {
+                    name(tb, 'option', label);
+                }
+                if (tb.getAttribute('aria-selected') != (selected ? 'true' : 'false')) {
+                    tb.setAttribute('aria-selected', selected ? 'true' : 'false');
+                }
+                if (tb == document.activeElement || !stop && selected) {
+                    stop = tb;
+                }
+            }
+            stop = stop || items[0];
+            for (var j = 0; j < items.length; j++) {
+                var tab = items[j] == stop ? '0' : '-1';
+                if (items[j].getAttribute('tabindex') != tab) {
+                    items[j].setAttribute('tabindex', tab);
+                }
+            }
+            if (!lib.kbWasOpen && stop) {
+                lib.kbWasOpen = true;
+                if (byKeys()) {
+                    stop.focus();
+                }
+            }
+        }
+    }, {
+        key: 'libraryKeyDown',
+        value: function libraryKeyDown(e) {
+            if (!EditorKeyboard.libraryOpen()) {
+                return;
+            }
+            if (e.key == 'Escape') {
+                e.preventDefault();
+                EditorKeyboard.closeLibraryWith((0, _lib.gn)('libframe').querySelector('.cancelicon'));
+                return;
+            }
+            trapTab(e, (0, _lib.gn)('libframe'));
+            var items = EditorKeyboard.libraryItems();
+            var index = items.indexOf(e.target);
+            if (index < 0) {
+                return;
+            }
+            if (isActivate(e)) {
+                e.preventDefault();
+                var closes = items[index].className == 'assetbox on';
+                press(items[index]);
+                if (closes) {
+                    EditorKeyboard.libraryClosed();
+                }
+                return;
+            }
+            // Rows of thumbnails: up and down go a row at a time
+            var perRow = Math.max(1, Math.round((0, _lib.gn)('scrollarea').offsetWidth / items[0].offsetWidth));
+            var n = -1;
+            if (!hasModifier(e)) {
+                if (e.key == 'ArrowUp') {
+                    n = Math.max(index - perRow, 0);
+                } else if (e.key == 'ArrowDown') {
+                    n = Math.min(index + perRow, items.length - 1);
+                } else {
+                    n = rowKey(e, index, items.length);
+                }
+            }
+            if (n < 0) {
+                return;
+            }
+            e.preventDefault();
+            items[index].setAttribute('tabindex', '-1');
+            items[n].setAttribute('tabindex', '0');
+            items[n].focus();
+        }
+    }, {
+        key: 'closeLibraryWith',
+        value: function closeLibraryWith(el) {
+            press(el);
+            EditorKeyboard.libraryClosed();
+            if (el.className == 'cancelicon') {
+                followFrom = null; // nothing is coming
+            }
+        }
+    }, {
+        key: 'libraryClosed',
+        value: function libraryClosed() {
+            if (EditorKeyboard.libraryOpen()) {
+                return; // OK with nothing chosen, or the paint editor opened from the library
+            }
+            var back = returnTo;
+            returnTo = null;
+            // A character added from the library is made a moment later; the list
+            // moves the focus to it when it becomes the selected one
+            if (back && back.closest('#library')) {
+                var sel = currentSprite();
+                followFrom = sel ? sel.id : '';
+            }
+            if (back && back.offsetParent) {
+                back.focus();
+            } else {
+                (0, _lib.gn)('stage').focus();
+            }
+        }
+
+        //////////////////////////////////////////
+        // Paint editor
+        //////////////////////////////////////////
+
+    }, {
+        key: 'paintChanged',
+        value: function paintChanged() {
+            var open = (0, _lib.gn)('paintframe').className.indexOf('appear') > -1 && (0, _lib.gn)('paintframe').className.indexOf('disappear') < 0;
+            if (open) {
+                if (!returnTo) {
+                    returnTo = document.activeElement;
+                }
+                _PaintKeyboard2.default.opened();
+                return;
+            }
+            var back = returnTo;
+            returnTo = null;
+            if (!byKeys()) {
+                return;
+            }
+            // The editor is shown again a moment after the paint editor closes. A character
+            // painted from the list or added from the library is the one selected now.
+            setTimeout(function () {
+                var current = EditorKeyboard.characters().filter(function (th) {
+                    return th.getAttribute('tabindex') == '0';
+                })[0];
+                var fromList = back && back.closest && back.closest('#library');
+                if (fromList && current) {
+                    current.focus();
+                } else if (back && back.focus && back.offsetParent) {
+                    back.focus();
+                } else if (current) {
+                    current.focus();
+                }
+            }, 100);
+        }
+
+        //////////////////////////////////////////
+        // Sound recorder
+        //////////////////////////////////////////
+
+    }, {
+        key: 'setupRecorder',
+        value: function setupRecorder() {
+            var dialog = (0, _lib.gn)('recorddialog');
+            dialog.setAttribute('role', 'dialog');
+            dialog.setAttribute('aria-label', text('KEYBOARD_RECORDER'));
+            button((0, _lib.gn)('id_record'), 'KEYBOARD_RECORD');
+            button((0, _lib.gn)('id_stop'), 'KEYBOARD_STOP_SOUND');
+            button((0, _lib.gn)('id_play'), 'KEYBOARD_PLAY');
+            button(dialog.querySelector('.recorddone'), 'KEYBOARD_SAVE_SOUND', EditorKeyboard.saveSound);
+            (0, _lib.gn)('id_record').setAttribute('aria-pressed', 'false');
+            (0, _lib.gn)('id_play').setAttribute('aria-pressed', 'false');
+            dialog.addEventListener('keydown', function (e) {
+                if (dialog.className.indexOf(' in') > -1) {
+                    trapTab(e, dialog);
+                }
+            });
+            // The buttons show the state with their class; that is also when it changes
+            // by itself (the 30 second limit, the end of the sound)
+            watch((0, _lib.gn)('id_record').childNodes[0], function () {
+                EditorKeyboard.recorderState('id_record', 'KEYBOARD_RECORDING', 'KEYBOARD_RECORDING_STOPPED');
+            }, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            watch((0, _lib.gn)('id_play').childNodes[0], function () {
+                EditorKeyboard.recorderState('id_play', 'KEYBOARD_PLAYING', 'KEYBOARD_PLAYING_DONE');
+            }, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            watch(dialog, EditorKeyboard.recorderShown, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            dialog.inert = true;
+            watch((0, _lib.gn)('soundcontrols'), function () {
+                var off = (0, _lib.gn)('soundcontrols').style.filter.indexOf('50%') > -1;
+                ['id_record', 'id_stop', 'id_play'].forEach(function (id) {
+                    (0, _lib.gn)(id).setAttribute('aria-disabled', off ? 'true' : 'false');
+                });
+            }, {
+                attributes: true,
+                attributeFilter: ['style']
+            });
+        }
+    }, {
+        key: 'recorderState',
+        value: function recorderState(id, onKey, offKey) {
+            var on = (0, _lib.gn)(id).childNodes[0].className.indexOf(' on') > -1;
+            if ((0, _lib.gn)(id).getAttribute('aria-pressed') == (on ? 'true' : 'false')) {
+                return;
+            }
+            (0, _lib.gn)(id).setAttribute('aria-pressed', on ? 'true' : 'false');
+            if ((0, _lib.gn)('recorddialog').className.indexOf(' in') > -1) {
+                announce(text(on ? onKey : offKey));
+            }
+        }
+    }, {
+        key: 'recorderShown',
+        value: function recorderShown() {
+            var dialog = (0, _lib.gn)('recorddialog');
+            var open = dialog.className.indexOf(' in') > -1;
+            dialog.inert = !open; // closed, it is only moved off the screen
+            if (open && !dialog.kbOpen) {
+                dialog.kbOpen = true;
+                returnTo = document.activeElement;
+                if (byKeys()) {
+                    (0, _lib.gn)('id_record').focus();
+                }
+            } else if (!open && dialog.kbOpen) {
+                dialog.kbOpen = false;
+                var back = returnTo;
+                returnTo = null;
+                announce(text('KEYBOARD_RECORDER_CLOSED'));
+                // The palette is redrawn with the new sound; go back to it
+                setTimeout(function () {
+                    if (!byKeys()) {
+                        return;
+                    }
+                    var mic = (0, _lib.gn)('palette').querySelector('[data-record]');
+                    var target = back && back.offsetParent ? back : mic;
+                    if (target) {
+                        target.focus();
+                    }
+                }, 400);
+            }
+        }
+    }, {
+        key: 'saveSound',
+        value: function saveSound(el) {
+            press(el);
+        }
+    }]);
+
+    return EditorKeyboard;
+}();
+
+exports.default = EditorKeyboard;
+
+/***/ }),
+
 /***/ "./src/editor/ui/Grid.js":
 /*!*******************************!*\
   !*** ./src/editor/ui/Grid.js ***!
@@ -68477,6 +69645,35 @@ var Grid = function () {
 }();
 
 exports.default = Grid;
+
+/***/ }),
+
+/***/ "./src/editor/ui/KeyboardStyles.js":
+/*!*****************************************!*\
+  !*** ./src/editor/ui/KeyboardStyles.js ***!
+  \*****************************************/
+/*! no static exports found */
+/***/ (function(module, exports, __webpack_require__) {
+
+"use strict";
+
+
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+exports.default = addKeyboardStyles;
+
+var _lib = __webpack_require__(/*! ../../utils/lib */ "./src/utils/lib.js");
+
+function addKeyboardStyles() {
+    var style = document.createElement('style');
+    style.textContent = '\n    /* Keyboard access to the blocks (BlockKeyboard.js) */\n\n    .kbonly {\n        position: absolute;\n        width: 1px;\n        height: 1px;\n        margin: -1px;\n        padding: 0px;\n        overflow: hidden;\n        clip: rect(0 0 0 0);\n        white-space: nowrap;\n    }\n\n    #selectors [role="tab"]:focus,\n    #palette [role="button"]:focus,\n    #scriptscontainer [role="button"]:focus,\n    .ddchoice:focus,\n    #scripts:focus {\n        outline: none;\n    }\n\n    #selectors [role="tab"]:focus-visible,\n    #palette [role="button"]:focus-visible,\n    #scriptscontainer [role="button"]:focus-visible,\n    .ddchoice:focus-visible {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + 1 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 8 * _lib.scaleMultiplier + 'px;\n        box-shadow: 0 0 0 ' + 6 * _lib.scaleMultiplier + 'px #ffffff;\n        z-index: 20;\n    }\n\n    #scripts:focus-visible {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + -3 * _lib.scaleMultiplier + 'px;\n    }\n\n    /* Where a block added from the palette will go */\n    #scriptscontainer .kbanchor {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px dashed #1B2A34;\n        outline-offset: ' + 1 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 8 * _lib.scaleMultiplier + 'px;\n    }\n\n    /* A block picked up with the keyboard */\n    #scriptscontainer .kbmoving:focus-visible,\n    #scriptscontainer .kbmoving {\n        outline: ' + 4 * _lib.scaleMultiplier + 'px dashed #0D50AB;\n        outline-offset: ' + 2 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 8 * _lib.scaleMultiplier + 'px;\n        box-shadow: 0 0 0 ' + 8 * _lib.scaleMultiplier + 'px #ffffff;\n        z-index: 20;\n    }\n\n    .kbhint {\n        display: none;\n        position: absolute;\n        left: ' + 8 * _lib.scaleMultiplier + 'px;\n        bottom: ' + 8 * _lib.scaleMultiplier + 'px;\n        padding: ' + 4 * _lib.scaleMultiplier + 'px ' + 10 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 6 * _lib.scaleMultiplier + 'px;\n        background: #1B2A34;\n        color: #ffffff;\n        font-family: Helvetica, Arial, sans-serif;\n        font-size: ' + 13 * _lib.scaleMultiplier + 'px;\n        line-height: ' + 18 * _lib.scaleMultiplier + 'px;\n        pointer-events: none;\n        z-index: 30;\n    }\n\n    .kbhint.on {\n        display: block;\n    }\n\n    /* Keyboard access to the rest of the editor (EditorKeyboard.js, PaintKeyboard.js) */\n\n    [data-kb]:focus,\n    #stage:focus,\n    #maincanvas:focus {\n        outline: none;\n    }\n\n    [data-kb]:focus-visible {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + 2 * _lib.scaleMultiplier + 'px;\n        box-shadow: 0 0 0 ' + 6 * _lib.scaleMultiplier + 'px #ffffff;\n    }\n\n    #stage:focus-visible,\n    #maincanvas:focus-visible {\n        outline: ' + 4 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + 2 * _lib.scaleMultiplier + 'px;\n    }\n\n    /* The character and page lists clip what is drawn outside them */\n    #spritecc [data-kb]:focus-visible,\n    #pagecc [data-kb]:focus-visible {\n        outline-offset: ' + -4 * _lib.scaleMultiplier + 'px;\n        box-shadow: none;\n    }\n';
+    document.head.appendChild(style);
+} //////////////////////////////////////////////////
+//  Styles for keyboard and screen reader access (BlockKeyboard, EditorKeyboard,
+//  PaintKeyboard). They ship in the bundle because codehs.com serves the bundle
+//  with an older css/editor.css: there the help for screen readers showed as text.
+//////////////////////////////////////////////////
 
 /***/ }),
 
@@ -73660,6 +74857,14 @@ var _BlockKeyboard = __webpack_require__(/*! ./BlockKeyboard */ "./src/editor/ui
 
 var _BlockKeyboard2 = _interopRequireDefault(_BlockKeyboard);
 
+var _EditorKeyboard = __webpack_require__(/*! ./EditorKeyboard */ "./src/editor/ui/EditorKeyboard.js");
+
+var _EditorKeyboard2 = _interopRequireDefault(_EditorKeyboard);
+
+var _KeyboardStyles = __webpack_require__(/*! ./KeyboardStyles */ "./src/editor/ui/KeyboardStyles.js");
+
+var _KeyboardStyles2 = _interopRequireDefault(_KeyboardStyles);
+
 var _Library = __webpack_require__(/*! ./Library */ "./src/editor/ui/Library.js");
 
 var _Library2 = _interopRequireDefault(_Library);
@@ -73725,7 +74930,9 @@ var UI = function () {
             _ScratchJr2.default.setupEditableField();
             // Off unless the page that hosts the editor turns it on
             if (window.keyboardBlocks) {
+                (0, _KeyboardStyles2.default)();
                 _BlockKeyboard2.default.setup();
+                _EditorKeyboard2.default.setup();
             }
             UI.aspectRatioAdjustment();
         }
@@ -82220,6 +83427,11 @@ var PaintAction = function () {
             if (!currentShape) {
                 return;
             }
+            PaintAction.cutShape();
+        }
+    }, {
+        key: 'cutShape',
+        value: function cutShape() {
             _ScratchAudio2.default.sndFX('cut.wav');
             var mtimage = _SVGImage2.default.getImage(currentShape);
             var p = currentShape.parentNode;
@@ -82654,6 +83866,14 @@ var PaintAction = function () {
         get: function get() {
             return dragGroup;
         }
+
+        // The keyboard (PaintKeyboard) chooses the shape to work on without a pointer
+
+    }, {
+        key: 'currentShape',
+        set: function set(shape) {
+            currentShape = shape;
+        }
     }]);
 
     return PaintAction;
@@ -82718,6 +83938,731 @@ var cmdForClick = {
     'scissors': PaintAction.ignoreEvt,
     'camera': PaintAction.ignoreEvt
 };
+
+/***/ }),
+
+/***/ "./src/painteditor/PaintKeyboard.js":
+/*!******************************************!*\
+  !*** ./src/painteditor/PaintKeyboard.js ***!
+  \******************************************/
+/*! no static exports found */
+/***/ (function(module, exports, __webpack_require__) {
+
+"use strict";
+
+
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+
+var _createClass = function () { function defineProperties(target, props) { for (var i = 0; i < props.length; i++) { var descriptor = props[i]; descriptor.enumerable = descriptor.enumerable || false; descriptor.configurable = true; if ("value" in descriptor) descriptor.writable = true; Object.defineProperty(target, descriptor.key, descriptor); } } return function (Constructor, protoProps, staticProps) { if (protoProps) defineProperties(Constructor.prototype, protoProps); if (staticProps) defineProperties(Constructor, staticProps); return Constructor; }; }(); //////////////////////////////////////////////////
+//  Keyboard and screen reader access to the paint editor: the tools, pen sizes,
+//  colors and buttons, and the shapes on the canvas. Drawing freehand needs a pointer.
+//////////////////////////////////////////////////
+
+var _Paint = __webpack_require__(/*! ./Paint */ "./src/painteditor/Paint.js");
+
+var _Paint2 = _interopRequireDefault(_Paint);
+
+var _PaintAction = __webpack_require__(/*! ./PaintAction */ "./src/painteditor/PaintAction.js");
+
+var _PaintAction2 = _interopRequireDefault(_PaintAction);
+
+var _PaintUndo = __webpack_require__(/*! ./PaintUndo */ "./src/painteditor/PaintUndo.js");
+
+var _PaintUndo2 = _interopRequireDefault(_PaintUndo);
+
+var _Path = __webpack_require__(/*! ./Path */ "./src/painteditor/Path.js");
+
+var _Path2 = _interopRequireDefault(_Path);
+
+var _Ghost = __webpack_require__(/*! ./Ghost */ "./src/painteditor/Ghost.js");
+
+var _Ghost2 = _interopRequireDefault(_Ghost);
+
+var _Layer = __webpack_require__(/*! ./Layer */ "./src/painteditor/Layer.js");
+
+var _Layer2 = _interopRequireDefault(_Layer);
+
+var _Transform = __webpack_require__(/*! ./Transform */ "./src/painteditor/Transform.js");
+
+var _Transform2 = _interopRequireDefault(_Transform);
+
+var _SVGTools = __webpack_require__(/*! ./SVGTools */ "./src/painteditor/SVGTools.js");
+
+var _SVGTools2 = _interopRequireDefault(_SVGTools);
+
+var _SVG2Canvas = __webpack_require__(/*! ../utils/SVG2Canvas */ "./src/utils/SVG2Canvas.js");
+
+var _SVG2Canvas2 = _interopRequireDefault(_SVG2Canvas);
+
+var _Camera = __webpack_require__(/*! ./Camera */ "./src/painteditor/Camera.js");
+
+var _Camera2 = _interopRequireDefault(_Camera);
+
+var _ScratchAudio = __webpack_require__(/*! ../utils/ScratchAudio */ "./src/utils/ScratchAudio.js");
+
+var _ScratchAudio2 = _interopRequireDefault(_ScratchAudio);
+
+var _lib = __webpack_require__(/*! ../utils/lib */ "./src/utils/lib.js");
+
+var _EditorKeyboard = __webpack_require__(/*! ../editor/ui/EditorKeyboard */ "./src/editor/ui/EditorKeyboard.js");
+
+function _interopRequireDefault(obj) { return obj && obj.__esModule ? obj : { default: obj }; }
+
+function _classCallCheck(instance, Constructor) { if (!(instance instanceof Constructor)) { throw new TypeError("Cannot call a class as a function"); } }
+
+function addPaintStrings() {
+    (0, _EditorKeyboard.addStrings)({
+        KEYBOARD_PAINT_EDITOR: 'Paint editor',
+        KEYBOARD_PAINT_OPENED: 'Paint editor. The canvas is after the tools; Tab to it to work on shapes.',
+        KEYBOARD_PAINT_DONE: 'Done painting',
+        KEYBOARD_PAINT_NAME: 'Character name',
+        KEYBOARD_TOOL_path: 'Paintbrush',
+        KEYBOARD_TOOL_ellipse: 'Circle',
+        KEYBOARD_TOOL_rect: 'Rectangle',
+        KEYBOARD_TOOL_tri: 'Triangle',
+        KEYBOARD_TOOL_select: 'Move',
+        KEYBOARD_TOOL_rotate: 'Rotate',
+        KEYBOARD_TOOL_stamper: 'Duplicate',
+        KEYBOARD_TOOL_scissors: 'Cut',
+        KEYBOARD_TOOL_camera: 'Camera',
+        KEYBOARD_TOOL_paintbucket: 'Fill',
+        KEYBOARD_TOOL_CHOSEN: '{TOOL} tool. {WHAT}',
+        KEYBOARD_PEN_SIZES: 'Line width',
+        KEYBOARD_PEN_SIZE: 'Line width {N}',
+        KEYBOARD_COLORS: 'Colors',
+        KEYBOARD_CANVAS: 'Canvas, {COUNT, plural, =0 {no shapes} one {1 shape} other {# shapes}}',
+        KEYBOARD_HELP_CANVAS: 'N and P: choose the next or previous shape. Arrow keys: move it, ' + 'Shift for a little. Enter: use the tool on it, or add the shape the tool draws. ' + 'R and Shift R: turn it. Delete: cut it. Drawing with the paintbrush needs a mouse or a finger.',
+        KEYBOARD_HINT_CANVAS: 'N/P: choose a shape \xB7 Arrows: move \xB7 Enter: use the tool \xB7 ' + 'R: turn \xB7 Delete: cut',
+        KEYBOARD_SHAPE: '{SHAPE}, {N} of {COUNT}.',
+        KEYBOARD_SHAPE_line: 'Line',
+        KEYBOARD_SHAPE_shape: 'Shape',
+        KEYBOARD_SHAPE_picture: 'Picture',
+        KEYBOARD_SHAPE_background: 'Background',
+        KEYBOARD_NO_SHAPE: 'No shape is chosen. Press N to choose one.',
+        KEYBOARD_NO_SHAPES: 'There are no shapes yet. Choose the circle, rectangle or triangle tool and press Enter.',
+        KEYBOARD_CANNOT_CHANGE: 'The background can only be filled.',
+        KEYBOARD_ADDED_SHAPE: 'Added a {SHAPE}.',
+        KEYBOARD_FILLED: 'Filled with {COLOR}.',
+        KEYBOARD_DUPLICATED: 'Duplicated.',
+        KEYBOARD_CUT: 'Cut.',
+        KEYBOARD_TURNED: 'Turned.',
+        KEYBOARD_MOVED_SHAPE: 'Moved.',
+        KEYBOARD_NEEDS_POINTER: 'The paintbrush draws with a mouse or a finger. ' + 'Choose the circle, rectangle or triangle tool to add a shape.',
+        KEYBOARD_CAMERA_FLIP: 'Switch camera',
+        KEYBOARD_CAMERA_SNAP: 'Take the picture',
+        KEYBOARD_CAMERA_CLOSE: 'Close the camera'
+    });
+}
+
+// What each tool does on the canvas, said when it is chosen
+var toolUse = {
+    path: 'KEYBOARD_NEEDS_POINTER',
+    ellipse: 'Enter adds a circle.',
+    rect: 'Enter adds a rectangle.',
+    tri: 'Enter adds a triangle.',
+    select: 'Arrow keys move the chosen shape.',
+    rotate: 'R turns the chosen shape.',
+    stamper: 'Enter duplicates the chosen shape.',
+    scissors: 'Enter cuts the chosen shape.',
+    camera: 'Enter puts a camera picture in the chosen shape.',
+    paintbucket: 'Enter fills the chosen shape.'
+};
+
+var colorNames = {
+    '#FFD2F2': 'Light pink', '#FF99D6': 'Pink', '#FF4583': 'Hot pink', '#C30001': 'Dark red',
+    '#FF0023': 'Red', '#FF8300': 'Orange', '#FFB200': 'Gold', '#FFF42E': 'Yellow',
+    '#FFF9C2': 'Pale yellow', '#E2FFBD': 'Pale green', '#CFF500': 'Lime green', '#50D823': 'Bright green',
+    '#29C130': 'Green', '#2BBF8A': 'Sea green', '#027607': 'Dark green', '#114D24': 'Forest green',
+    '#FFFFFF': 'White', '#CCDDE7': 'Light gray', '#61787C': 'Gray', '#1C1C1C': 'Black',
+    '#FF64E9': 'Magenta', '#D999FF': 'Lavender', '#A159D3': 'Violet', '#722696': 'Purple',
+    '#141463': 'Navy', '#003399': 'Dark blue', '#1D40ED': 'Blue', '#0079D3': 'Medium blue',
+    '#009EFF': 'Sky blue', '#76C8FF': 'Light blue', '#ACE0FD': 'Pale blue', '#11B7BC': 'Teal',
+    '#21F9F3': 'Turquoise', '#C3FCFC': 'Pale turquoise', '#FDDBB4': 'Peach', '#E4B681': 'Tan',
+    '#BF8C5C': 'Light brown', '#955D31': 'Brown', '#6B3D1F': 'Dark brown', '#482D18': 'Darkest brown'
+};
+
+var ready = false;
+var chosen = null; // the shape the keyboard works on
+var recordTimer = undefined;
+
+function colorName(i) {
+    return colorNames[_Paint2.default.initSwatchList()[i].trim().toUpperCase()];
+}
+
+function isOn(el) {
+    return el.getAttribute('class').split(' ').pop() == 'on';
+}
+
+// A group of choices where the arrow keys move and one is a tab stop
+function radios(group, label, items, nameOf, choose) {
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', (0, _EditorKeyboard.text)(label));
+    for (var i = 0; i < items.length; i++) {
+        (0, _EditorKeyboard.name)(items[i], 'radio', nameOf(i));
+    }
+    group.addEventListener('keydown', function (e) {
+        var index = items.indexOf(e.target);
+        if (index < 0 || (0, _EditorKeyboard.hasModifier)(e)) {
+            return;
+        }
+        if ((0, _EditorKeyboard.isActivate)(e)) {
+            e.preventDefault();
+            choose(items[index]);
+            return;
+        }
+        var n = (0, _EditorKeyboard.rowKey)(e, index, items.length);
+        if (n < 0) {
+            return;
+        }
+        e.preventDefault();
+        choose(items[n]);
+        items[n].focus();
+    });
+}
+
+function canvasShapes() {
+    var layer = (0, _lib.gn)('layer1');
+    if (!layer) {
+        return [];
+    }
+    var res = [];
+    for (var i = 0; i < layer.childElementCount; i++) {
+        var kid = layer.childNodes[i];
+        if (kid.id == 'pathdots' || kid.getAttribute('relatedto')) {
+            continue;
+        }
+        res.push(kid);
+    }
+    return res;
+}
+
+function isFixed(shape) {
+    return shape.getAttribute('fixed') == 'yes' || shape.getAttribute('stencil') == 'yes';
+}
+
+function shapeName(shape) {
+    if (isFixed(shape)) {
+        return (0, _EditorKeyboard.text)('KEYBOARD_SHAPE_background');
+    }
+    if (shape.tagName == 'image' || shape.tagName == 'g' || shape.id.indexOf('image') > -1) {
+        return (0, _EditorKeyboard.text)('KEYBOARD_SHAPE_picture');
+    }
+    if (shape.tagName == 'polyline' || shape.getAttribute('fill') == 'none' && !_SVG2Canvas2.default.isCloseDPath(shape)) {
+        return (0, _EditorKeyboard.text)('KEYBOARD_SHAPE_line');
+    }
+    return (0, _EditorKeyboard.text)('KEYBOARD_SHAPE_shape');
+}
+
+var PaintKeyboard = function () {
+    function PaintKeyboard() {
+        _classCallCheck(this, PaintKeyboard);
+    }
+
+    _createClass(PaintKeyboard, null, [{
+        key: 'setup',
+        value: function setup() {
+            addPaintStrings();
+            var frame = (0, _lib.gn)('paintframe');
+            frame.setAttribute('role', 'dialog');
+            frame.setAttribute('aria-label', (0, _EditorKeyboard.text)('KEYBOARD_PAINT_EDITOR'));
+            frame.addEventListener('keydown', PaintKeyboard.frameKeyDown);
+
+            (0, _EditorKeyboard.button)((0, _lib.gn)('donecheck'), 'KEYBOARD_PAINT_DONE', function (el) {
+                _Paint2.default.backToProject((0, _EditorKeyboard.fakeEvent)(el));
+            });
+            (0, _EditorKeyboard.button)((0, _lib.gn)('id_pundo'), 'KEYBOARD_UNDO', function (el) {
+                _PaintUndo2.default.undo((0, _EditorKeyboard.fakeEvent)(el));
+                PaintKeyboard.afterChange();
+            });
+            (0, _EditorKeyboard.button)((0, _lib.gn)('id_predo'), 'KEYBOARD_REDO', function (el) {
+                _PaintUndo2.default.redo((0, _EditorKeyboard.fakeEvent)(el));
+                PaintKeyboard.afterChange();
+            });
+            document.forms.spriteform.name.setAttribute('aria-label', (0, _EditorKeyboard.text)('KEYBOARD_PAINT_NAME'));
+
+            // Tools: the icon has the key, and its class shows whether it is chosen
+            var tools = frame.querySelectorAll('.tool[key]');
+            for (var i = 0; i < tools.length; i++) {
+                var key = tools[i].getAttribute('key');
+                (0, _EditorKeyboard.button)(tools[i], 'KEYBOARD_TOOL_' + key, PaintKeyboard.chooseTool);
+            }
+
+            var sizes = Array.prototype.slice.call((0, _lib.gn)('sizeSelector').childNodes);
+            radios((0, _lib.gn)('sizeSelector'), 'KEYBOARD_PEN_SIZES', sizes, function (n) {
+                return (0, _EditorKeyboard.text)('KEYBOARD_PEN_SIZE', {
+                    N: n + 1
+                });
+            }, _EditorKeyboard.press);
+
+            var swatches = Array.prototype.slice.call((0, _lib.gn)('swatches').childNodes);
+            radios((0, _lib.gn)('swatches'), 'KEYBOARD_COLORS', swatches, colorName, function (el) {
+                if (_Camera2.default.active) {
+                    return;
+                }
+                _ScratchAudio2.default.sndFX('splash.wav');
+                _Paint2.default.setSwatchColor(el);
+            });
+
+            var canvas = (0, _lib.gn)('maincanvas');
+            canvas.setAttribute('role', 'application');
+            canvas.setAttribute('tabindex', '0');
+            canvas.setAttribute('data-kb', '');
+            (0, _EditorKeyboard.help)(canvas, 'KEYBOARD_HELP_CANVAS');
+            (0, _EditorKeyboard.hint)(canvas, (0, _lib.gn)('workspacebkg').parentNode, 'KEYBOARD_HINT_CANVAS');
+            canvas.addEventListener('focus', PaintKeyboard.nameCanvas);
+            canvas.addEventListener('blur', function () {
+                _Ghost2.default.clearLayer();
+            });
+            canvas.addEventListener('keydown', PaintKeyboard.canvasKeyDown);
+
+            // States follow the classes the paint editor sets
+            new MutationObserver(PaintKeyboard.updateStates).observe(frame, {
+                attributes: true,
+                subtree: true,
+                attributeFilter: ['class']
+            });
+            // The camera's buttons are made when it opens
+            new MutationObserver(PaintKeyboard.cameraButtons).observe((0, _lib.gn)('backdrop'), {
+                childList: true,
+                subtree: true
+            });
+            ready = true;
+            PaintKeyboard.updateStates();
+        }
+
+        // Paint.layout runs after the project loads, so the setup waits for the first opening
+
+    }, {
+        key: 'opened',
+        value: function opened() {
+            if (!ready) {
+                PaintKeyboard.setup();
+            }
+            chosen = null;
+            PaintKeyboard.updateStates();
+            setTimeout(function () {
+                if (!(0, _EditorKeyboard.byKeys)()) {
+                    return;
+                }
+                var tool = (0, _lib.gn)('paintframe').querySelector('.tool[key][aria-pressed="true"]');
+                (tool || (0, _lib.gn)('donecheck')).focus();
+                (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_PAINT_OPENED'));
+            }, 100);
+        }
+    }, {
+        key: 'updateStates',
+        value: function updateStates() {
+            var frame = (0, _lib.gn)('paintframe');
+            var tools = frame.querySelectorAll('.tool[key]');
+            for (var i = 0; i < tools.length; i++) {
+                var on = isOn(tools[i]) ? 'true' : 'false';
+                if (tools[i].getAttribute('aria-pressed') != on) {
+                    tools[i].setAttribute('aria-pressed', on);
+                }
+            }
+            var groups = [(0, _lib.gn)('sizeSelector'), (0, _lib.gn)('swatches')];
+            for (var g = 0; g < groups.length; g++) {
+                var items = groups[g].childNodes;
+                var any = false;
+                for (var j = 0; j < items.length; j++) {
+                    // a size is on by its own class, a color by its splash
+                    var el = g == 0 ? items[j] : items[j].childNodes[1];
+                    var checked = isOn(el);
+                    any = any || checked;
+                    if (items[j].getAttribute('aria-checked') != String(checked)) {
+                        items[j].setAttribute('aria-checked', String(checked));
+                        items[j].setAttribute('tabindex', checked ? '0' : '-1');
+                    }
+                }
+                if (!any && items[0]) {
+                    items[0].setAttribute('tabindex', '0');
+                }
+            }
+            ['id_pundo', 'id_predo'].forEach(function (id) {
+                var off = !isOn((0, _lib.gn)(id).childNodes[0]) ? 'true' : 'false';
+                if ((0, _lib.gn)(id).getAttribute('aria-disabled') != off) {
+                    (0, _lib.gn)(id).setAttribute('aria-disabled', off);
+                }
+            });
+        }
+    }, {
+        key: 'chooseTool',
+        value: function chooseTool(el) {
+            var key = el.getAttribute('key');
+            _Path2.default.quitEditMode();
+            if (_Camera2.default.active) {
+                _Camera2.default.doAction(key);
+            } else {
+                _ScratchAudio2.default.sndFX('tap.wav');
+                _Paint2.default.selectButton(key);
+            }
+            var use = toolUse[key];
+            (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_TOOL_CHOSEN', {
+                TOOL: (0, _EditorKeyboard.text)('KEYBOARD_TOOL_' + key),
+                WHAT: use.indexOf('KEYBOARD_') == 0 ? (0, _EditorKeyboard.text)(use) : use
+            }));
+        }
+    }, {
+        key: 'frameKeyDown',
+        value: function frameKeyDown(e) {
+            if ((0, _lib.gn)('paintframe').className.indexOf('disappear') > -1) {
+                return;
+            }
+            // Undo and redo, except while typing the name
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && e.target.tagName != 'INPUT') {
+                var key = e.key.toLowerCase();
+                var redo = key == 'y' || key == 'z' && e.shiftKey;
+                if (key == 'z' || redo) {
+                    e.preventDefault();
+                    var el = (0, _lib.gn)(redo ? 'id_predo' : 'id_pundo');
+                    if (el.getAttribute('aria-disabled') != 'true') {
+                        _PaintUndo2.default[redo ? 'redo' : 'undo']((0, _EditorKeyboard.fakeEvent)(el));
+                        PaintKeyboard.afterChange();
+                        (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)(redo ? 'KEYBOARD_REDO' : 'KEYBOARD_UNDO'));
+                    }
+                    return;
+                }
+            }
+            if (!_Camera2.default.active) {
+                (0, _EditorKeyboard.trapTab)(e, (0, _lib.gn)('paintframe'));
+            }
+        }
+
+        //////////////////////////////////////////
+        // Shapes on the canvas
+        //////////////////////////////////////////
+
+    }, {
+        key: 'nameCanvas',
+        value: function nameCanvas() {
+            PaintKeyboard.labelCanvas();
+            if (chosen && canvasShapes().indexOf(chosen) < 0) {
+                chosen = null;
+            }
+            PaintKeyboard.showChosen();
+        }
+    }, {
+        key: 'labelCanvas',
+        value: function labelCanvas() {
+            var shapes = canvasShapes();
+            (0, _lib.gn)('maincanvas').setAttribute('aria-label', (0, _EditorKeyboard.text)('KEYBOARD_CANVAS', {
+                COUNT: shapes.filter(function (s) {
+                    return !isFixed(s);
+                }).length
+            }));
+        }
+    }, {
+        key: 'showChosen',
+        value: function showChosen() {
+            _Ghost2.default.clearLayer();
+            if (chosen && chosen.parentNode && document.activeElement == (0, _lib.gn)('maincanvas')) {
+                _Ghost2.default.highlight([chosen]);
+            }
+        }
+    }, {
+        key: 'describeChosen',
+        value: function describeChosen() {
+            var shapes = canvasShapes();
+            (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_SHAPE', {
+                SHAPE: shapeName(chosen),
+                N: shapes.indexOf(chosen) + 1,
+                COUNT: shapes.length
+            }));
+        }
+
+        // After undo, redo or a change, the chosen shape may be a new element
+
+    }, {
+        key: 'afterChange',
+        value: function afterChange() {
+            _Ghost2.default.drawOffscreen();
+            var shapes = canvasShapes();
+            if (chosen && shapes.indexOf(chosen) < 0) {
+                chosen = chosen.id && (0, _lib.gn)(chosen.id) && shapes.indexOf((0, _lib.gn)(chosen.id)) > -1 ? (0, _lib.gn)(chosen.id) : null;
+            }
+            PaintKeyboard.labelCanvas();
+            PaintKeyboard.showChosen();
+        }
+    }, {
+        key: 'canvasKeyDown',
+        value: function canvasKeyDown(e) {
+            if (e.target != (0, _lib.gn)('maincanvas') || e.altKey || e.ctrlKey || e.metaKey || _Paint2.default.saving) {
+                return;
+            }
+            var shapes = canvasShapes();
+            var key = e.key;
+            if (key == 'n' || key == 'N' || key == 'p' || key == 'P') {
+                e.preventDefault();
+                if (shapes.length == 0) {
+                    (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_NO_SHAPES'));
+                    return;
+                }
+                var back = key.toLowerCase() == 'p' != e.shiftKey;
+                var i = shapes.indexOf(chosen);
+                if (i < 0) {
+                    i = back ? shapes.length - 1 : 0;
+                } else {
+                    i = (i + (back ? shapes.length - 1 : 1)) % shapes.length;
+                }
+                _Path2.default.quitEditMode();
+                chosen = shapes[i];
+                PaintKeyboard.showChosen();
+                PaintKeyboard.describeChosen();
+                return;
+            }
+            var dirs = {
+                ArrowLeft: [-1, 0],
+                ArrowRight: [1, 0],
+                ArrowUp: [0, -1],
+                ArrowDown: [0, 1]
+            };
+            if (dirs[key]) {
+                e.preventDefault();
+                if (PaintKeyboard.canChange()) {
+                    var step = e.shiftKey ? 2 : 10;
+                    PaintKeyboard.move(dirs[key][0] * step, dirs[key][1] * step);
+                }
+                return;
+            }
+            if (key == 'r' || key == 'R') {
+                e.preventDefault();
+                if (PaintKeyboard.canChange()) {
+                    PaintKeyboard.turn(e.shiftKey ? -15 : 15);
+                }
+                return;
+            }
+            if (key == 'Delete' || key == 'Backspace') {
+                e.preventDefault();
+                if (PaintKeyboard.canChange()) {
+                    PaintKeyboard.cut();
+                }
+                return;
+            }
+            if ((0, _EditorKeyboard.isActivate)(e)) {
+                e.preventDefault();
+                PaintKeyboard.useTool();
+            }
+        }
+    }, {
+        key: 'canChange',
+        value: function canChange() {
+            if (!chosen) {
+                (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_NO_SHAPE'));
+                return false;
+            }
+            if (isFixed(chosen)) {
+                _ScratchAudio2.default.sndFX('boing.wav');
+                (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_CANNOT_CHANGE'));
+                return false;
+            }
+            return true;
+        }
+    }, {
+        key: 'useTool',
+        value: function useTool() {
+            var mode = _Paint2.default.mode;
+            if (mode == 'ellipse' || mode == 'rect' || mode == 'tri') {
+                PaintKeyboard.addShape(mode);
+                return;
+            }
+            if (mode == 'path') {
+                (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_NEEDS_POINTER'));
+                return;
+            }
+            if (!chosen) {
+                (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_NO_SHAPE'));
+                return;
+            }
+            _Path2.default.quitEditMode();
+            switch (mode) {
+                case 'paintbucket':
+                    _PaintAction2.default.currentShape = chosen;
+                    _PaintAction2.default.paintRegion();
+                    PaintKeyboard.afterChange();
+                    (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_FILLED', {
+                        COLOR: colorName(PaintKeyboard.colorIndex())
+                    }));
+                    break;
+                case 'camera':
+                    _Camera2.default.startFeed(chosen);
+                    break;
+                case 'stamper':
+                    if (PaintKeyboard.canChange()) {
+                        var before = canvasShapes();
+                        _ScratchAudio2.default.sndFX('copy.wav');
+                        _SVGTools2.default.cloneSVGelement(chosen);
+                        _PaintUndo2.default.record();
+                        // the copy is the last new shape
+                        var added = canvasShapes().filter(function (s) {
+                            return before.indexOf(s) < 0;
+                        });
+                        chosen = added.length ? added[added.length - 1] : chosen;
+                        PaintKeyboard.afterChange();
+                        (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_DUPLICATED'));
+                    }
+                    break;
+                case 'scissors':
+                    if (PaintKeyboard.canChange()) {
+                        PaintKeyboard.cut();
+                    }
+                    break;
+                default:
+                    // move and rotate work with the arrow keys and R
+                    PaintKeyboard.describeChosen();
+                    break;
+            }
+        }
+    }, {
+        key: 'colorIndex',
+        value: function colorIndex() {
+            var list = (0, _lib.gn)('swatches').childNodes;
+            for (var i = 0; i < list.length; i++) {
+                if (isOn(list[i].childNodes[1])) {
+                    return i;
+                }
+            }
+            return 0;
+        }
+
+        // Same shapes as dragging with the circle, rectangle and triangle tools,
+        // a quarter of the canvas wide, in the middle
+
+    }, {
+        key: 'addShape',
+        value: function addShape(mode) {
+            var layer = (0, _lib.gn)('layer1');
+            var w = Number(_Paint2.default.root.getAttribute('width'));
+            var h = Number(_Paint2.default.root.getAttribute('height'));
+            var size = Math.round(Math.min(w, h) / 4);
+            var x = Math.round((w - size) / 2) + canvasShapes().length % 5 * 8;
+            var y = Math.round((h - size) / 2) + canvasShapes().length % 5 * 8;
+            var shape;
+            if (mode == 'rect') {
+                shape = _Path2.default.makeRectangle(layer, [{ x: x, y: y }, { x: x + size, y: y }, { x: x + size, y: y + size }, { x: x, y: y + size }]);
+            } else if (mode == 'ellipse') {
+                var el = _SVGTools2.default.addEllipse(layer, x + size / 2, y + size / 2);
+                el.setAttribute('rx', size / 2);
+                el.setAttribute('ry', size / 2);
+                shape = _Path2.default.makeEllipse(el);
+                layer.removeChild(el);
+            } else {
+                shape = _SVGTools2.default.addTriangle(layer, x, y);
+                var cmds = [['M', x, y + size], ['L', x + size * 0.5, y], ['L', x + size, y + size], ['L', x, y + size]];
+                shape.setAttribute('d', _SVG2Canvas2.default.arrayToString(cmds) + 'z');
+            }
+            _ScratchAudio2.default.sndFX('snap.wav');
+            _PaintUndo2.default.record();
+            chosen = shape;
+            PaintKeyboard.afterChange();
+            (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_ADDED_SHAPE', {
+                SHAPE: (0, _EditorKeyboard.text)('KEYBOARD_TOOL_' + mode).toLowerCase()
+            }));
+        }
+
+        // Same change as dragging with the move tool: the shape and what sits on it
+
+    }, {
+        key: 'move',
+        value: function move(dx, dy) {
+            _Path2.default.quitEditMode();
+            var group = _Layer2.default.findGroup(chosen);
+            window.xform.setTranslate(dx, dy);
+            for (var i = 0; i < group.length; i++) {
+                _Transform2.default.translateTo(group[i], window.xform);
+            }
+            PaintKeyboard.showChosen();
+            // One undo step for a run of key presses
+            clearTimeout(recordTimer);
+            recordTimer = setTimeout(function () {
+                _PaintUndo2.default.record();
+                _Ghost2.default.drawOffscreen();
+                (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_MOVED_SHAPE'));
+            }, 400);
+        }
+
+        // Same change as the rotate tool (PaintAction.startRotateShape and rotateMouseUp)
+
+    }, {
+        key: 'turn',
+        value: function turn(angle) {
+            _Path2.default.quitEditMode();
+            var group = _Layer2.default.findGroup(chosen);
+            var g = _PaintAction2.default.makeAgroup(group);
+            var mtx = _Transform2.default.getCombinedMatrices(g);
+            var center = _SVGTools2.default.getBoxCenter(g);
+            center = _Transform2.default.point(center.x, center.y, mtx);
+            var rot = _Transform2.default.getRotation(g);
+            rot.setRotate(angle, center.x, center.y);
+            for (var i = 0; i < group.length; i++) {
+                (0, _lib.gn)('layer1').appendChild(group[i]);
+                _Transform2.default.rotateFromPoint(rot, group[i]);
+            }
+            (0, _lib.gn)('layer1').removeChild(g);
+            _PaintUndo2.default.record();
+            PaintKeyboard.afterChange();
+            (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_TURNED'));
+        }
+    }, {
+        key: 'cut',
+        value: function cut() {
+            var shapes = canvasShapes();
+            var index = shapes.indexOf(chosen);
+            _Path2.default.quitEditMode();
+            _PaintAction2.default.currentShape = chosen;
+            _PaintAction2.default.cutShape();
+            _PaintAction2.default.currentShape = undefined;
+            shapes = canvasShapes();
+            chosen = shapes.length ? shapes[Math.min(index, shapes.length - 1)] : null;
+            if (chosen && isFixed(chosen)) {
+                chosen = null;
+            }
+            PaintKeyboard.afterChange();
+            (0, _EditorKeyboard.announce)((0, _EditorKeyboard.text)('KEYBOARD_CUT'));
+        }
+
+        //////////////////////////////////////////
+        // Camera
+        //////////////////////////////////////////
+
+    }, {
+        key: 'cameraButtons',
+        value: function cameraButtons() {
+            var close = (0, _lib.gn)('cameraclose');
+            if (!close || close.kbButton) {
+                return;
+            }
+            (0, _EditorKeyboard.button)((0, _lib.gn)('cameraflip'), 'KEYBOARD_CAMERA_FLIP', function () {
+                _Camera2.default.doAction('cameraflip');
+            });
+            (0, _EditorKeyboard.button)((0, _lib.gn)('capture'), 'KEYBOARD_CAMERA_SNAP', function () {
+                _Camera2.default.doAction('camerasnap');
+                PaintKeyboard.afterChange();
+                (0, _lib.gn)('maincanvas').focus();
+            });
+            (0, _EditorKeyboard.button)(close, 'KEYBOARD_CAMERA_CLOSE', function () {
+                _Paint2.default.closeCameraMode((0, _EditorKeyboard.fakeEvent)(close));
+                (0, _lib.gn)('maincanvas').focus();
+            });
+            (0, _lib.gn)('backdrop').addEventListener('keydown', function (e) {
+                if (e.key == 'Escape' && (0, _lib.gn)('cameraclose')) {
+                    _Paint2.default.closeCameraMode((0, _EditorKeyboard.fakeEvent)((0, _lib.gn)('cameraclose')));
+                    (0, _lib.gn)('maincanvas').focus();
+                } else if ((0, _lib.gn)('cameraclose')) {
+                    (0, _EditorKeyboard.trapTab)(e, (0, _lib.gn)('backdrop'));
+                }
+            });
+            if ((0, _EditorKeyboard.byKeys)()) {
+                (0, _lib.gn)('capture').focus();
+            }
+        }
+    }]);
+
+    return PaintKeyboard;
+}();
+
+exports.default = PaintKeyboard;
 
 /***/ }),
 
