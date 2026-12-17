@@ -69648,6 +69648,35 @@ exports.default = Grid;
 
 /***/ }),
 
+/***/ "./src/editor/ui/KeyboardStyles.js":
+/*!*****************************************!*\
+  !*** ./src/editor/ui/KeyboardStyles.js ***!
+  \*****************************************/
+/*! no static exports found */
+/***/ (function(module, exports, __webpack_require__) {
+
+"use strict";
+
+
+Object.defineProperty(exports, "__esModule", {
+    value: true
+});
+exports.default = addKeyboardStyles;
+
+var _lib = __webpack_require__(/*! ../../utils/lib */ "./src/utils/lib.js");
+
+function addKeyboardStyles() {
+    var style = document.createElement('style');
+    style.textContent = '\n    /* Keyboard access to the blocks (BlockKeyboard.js) */\n\n    .kbonly {\n        position: absolute;\n        width: 1px;\n        height: 1px;\n        margin: -1px;\n        padding: 0px;\n        overflow: hidden;\n        clip: rect(0 0 0 0);\n        white-space: nowrap;\n    }\n\n    #selectors [role="tab"]:focus,\n    #palette [role="button"]:focus,\n    #scriptscontainer [role="button"]:focus,\n    .ddchoice:focus,\n    #scripts:focus {\n        outline: none;\n    }\n\n    #selectors [role="tab"]:focus-visible,\n    #palette [role="button"]:focus-visible,\n    #scriptscontainer [role="button"]:focus-visible,\n    .ddchoice:focus-visible {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + 1 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 8 * _lib.scaleMultiplier + 'px;\n        box-shadow: 0 0 0 ' + 6 * _lib.scaleMultiplier + 'px #ffffff;\n        z-index: 20;\n    }\n\n    #scripts:focus-visible {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + -3 * _lib.scaleMultiplier + 'px;\n    }\n\n    /* Where a block added from the palette will go */\n    #scriptscontainer .kbanchor {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px dashed #1B2A34;\n        outline-offset: ' + 1 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 8 * _lib.scaleMultiplier + 'px;\n    }\n\n    /* A block picked up with the keyboard */\n    #scriptscontainer .kbmoving:focus-visible,\n    #scriptscontainer .kbmoving {\n        outline: ' + 4 * _lib.scaleMultiplier + 'px dashed #0D50AB;\n        outline-offset: ' + 2 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 8 * _lib.scaleMultiplier + 'px;\n        box-shadow: 0 0 0 ' + 8 * _lib.scaleMultiplier + 'px #ffffff;\n        z-index: 20;\n    }\n\n    .kbhint {\n        display: none;\n        position: absolute;\n        left: ' + 8 * _lib.scaleMultiplier + 'px;\n        bottom: ' + 8 * _lib.scaleMultiplier + 'px;\n        padding: ' + 4 * _lib.scaleMultiplier + 'px ' + 10 * _lib.scaleMultiplier + 'px;\n        -webkit-border-radius: ' + 6 * _lib.scaleMultiplier + 'px;\n        background: #1B2A34;\n        color: #ffffff;\n        font-family: Helvetica, Arial, sans-serif;\n        font-size: ' + 13 * _lib.scaleMultiplier + 'px;\n        line-height: ' + 18 * _lib.scaleMultiplier + 'px;\n        pointer-events: none;\n        z-index: 30;\n    }\n\n    .kbhint.on {\n        display: block;\n    }\n\n    /* Keyboard access to the rest of the editor (EditorKeyboard.js, PaintKeyboard.js) */\n\n    [data-kb]:focus,\n    #stage:focus,\n    #maincanvas:focus {\n        outline: none;\n    }\n\n    [data-kb]:focus-visible {\n        outline: ' + 3 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + 2 * _lib.scaleMultiplier + 'px;\n        box-shadow: 0 0 0 ' + 6 * _lib.scaleMultiplier + 'px #ffffff;\n    }\n\n    #stage:focus-visible,\n    #maincanvas:focus-visible {\n        outline: ' + 4 * _lib.scaleMultiplier + 'px solid #1B2A34;\n        outline-offset: ' + 2 * _lib.scaleMultiplier + 'px;\n    }\n\n    /* The character and page lists clip what is drawn outside them */\n    #spritecc [data-kb]:focus-visible,\n    #pagecc [data-kb]:focus-visible {\n        outline-offset: ' + -4 * _lib.scaleMultiplier + 'px;\n        box-shadow: none;\n    }\n';
+    document.head.appendChild(style);
+} //////////////////////////////////////////////////
+//  Styles for keyboard and screen reader access (BlockKeyboard, EditorKeyboard,
+//  PaintKeyboard). They ship in the bundle because codehs.com serves the bundle
+//  with an older css/editor.css: there the help for screen readers showed as text.
+//////////////////////////////////////////////////
+
+/***/ }),
+
 /***/ "./src/editor/ui/Library.js":
 /*!**********************************!*\
   !*** ./src/editor/ui/Library.js ***!
@@ -74832,6 +74861,10 @@ var _EditorKeyboard = __webpack_require__(/*! ./EditorKeyboard */ "./src/editor/
 
 var _EditorKeyboard2 = _interopRequireDefault(_EditorKeyboard);
 
+var _KeyboardStyles = __webpack_require__(/*! ./KeyboardStyles */ "./src/editor/ui/KeyboardStyles.js");
+
+var _KeyboardStyles2 = _interopRequireDefault(_KeyboardStyles);
+
 var _Library = __webpack_require__(/*! ./Library */ "./src/editor/ui/Library.js");
 
 var _Library2 = _interopRequireDefault(_Library);
@@ -74897,6 +74930,7 @@ var UI = function () {
             _ScratchJr2.default.setupEditableField();
             // Off unless the page that hosts the editor turns it on
             if (window.keyboardBlocks) {
+                (0, _KeyboardStyles2.default)();
                 _BlockKeyboard2.default.setup();
                 _EditorKeyboard2.default.setup();
             }
